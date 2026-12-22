@@ -1,0 +1,30 @@
+/* audio.h — Genesis CarPlay media audio sink (factory ALSA). */
+#ifndef GENESIS_AUDIO_H
+#define GENESIS_AUDIO_H
+
+/* device e.g. "main_cp"; rate 48000, channels 2 (measured CPC200 media format) */
+int  audio_start(const char *device, unsigned rate, unsigned channels);
+/* Queue PCM S16LE (interleaved). Never blocks. */
+void audio_push(const unsigned char *pcm, unsigned int len);
+
+/* Queue a dongle audio packet, converting from whatever format the adapter chose.
+ * decode_type: 2=44.1k stereo, 3=8k mono, 4=48k stereo, 5=16k mono. Media arrives
+ * as 4; Siri/call voice arrives as 5, which MUST be converted or it plays at the
+ * wrong pitch. Never blocks. */
+void audio_push_format(const unsigned char *pcm, unsigned int len,
+                       unsigned decode_type, float volume);
+
+void audio_stop(void);
+
+/* Software output gain (1.0 = unity). Used only when the factory amplifier does
+ * not itself scale the selected input. */
+void          audio_set_gain(float gain);
+float         audio_get_gain(void);
+
+unsigned long audio_chunks(void);
+unsigned long audio_bytes(void);
+unsigned long audio_underruns(void);
+unsigned long audio_converted(void);
+int           audio_active(void);
+
+#endif /* GENESIS_AUDIO_H */

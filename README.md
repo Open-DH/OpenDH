@@ -1,0 +1,67 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/opendh-lockup-on-dark.svg">
+  <img alt="OpenDH" src="docs/images/opendh-lockup.svg" width="360">
+</picture>
+
+# OpenDH product source, developer preview
+
+OpenDH adds modern software to the original 9.2-inch head unit of the 2015 Genesis sedan
+(32-bit Atom, MeeGo Linux). This repository holds the product's application source. The
+first component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
+adapter and works beside the factory software, not instead of it.
+
+**This is source to read, build and test. It is not an installer.** There is no package,
+no install step and no supported way to put it on a car from here. Read
+[Compatibility and limits](docs/COMPATIBILITY.md) before drawing conclusions about your car.
+
+## Start here
+
+| You want to | Read |
+|---|---|
+| Understand the microphone and sound | [Audio guide](docs/AUDIO.md) |
+| Understand the whole frontend | [Architecture](docs/ARCHITECTURE.md) |
+| Compile it | [Building](BUILDING.md) |
+| Run the tests, with no hardware | [Testing](docs/TESTING.md) |
+| Look up a symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
+| Change something | [Contributing](CONTRIBUTING.md) |
+
+```sh
+make host-test      # a C compiler and Python 3.8+ are enough
+```
+
+## What is here
+
+| Path | Contents |
+|---|---|
+| `carplay/adapter/` | USB client and session protocol for the CPC200-CCPA |
+| `carplay/src/` | The frontend: video, playback, microphone, input, factory hand-over |
+| `carplay/tests/` | Host tests of the same source files, with fake devices |
+| `tools/`, `Makefile`, `ci/` | Build entry point, dependency check, sample CI job |
+
+The iPhone talks to the adapter, and the adapter does the CarPlay protocol. OpenDH does not
+contain a CarPlay receiver, and does not do authentication with the phone.
+
+## How it relates to the DevKit
+
+The **OpenDH DevKit** is a separate project with the target compiler, headers, ABI check
+and head-unit emulator. This repository only calls its command line, through a path you
+give (`OPENDH_DEVKIT`). The DevKit is not published yet. Without it you can read everything
+and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
+
+## State of this preview
+
+| | |
+|---|---|
+| Host tests | Run here, no hardware |
+| Compiles for the head unit | Yes, with the DevKit's compiler |
+| Used on a real car | A close ancestor of this source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
+| Other cars and regions | Unknown |
+
+## License and names
+
+**No license has been chosen yet**, so no permission to copy, change or redistribute is
+granted beyond what the law allows. Third-party material is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+OpenDH is an independent project. Hyundai, Genesis, Apple, CarPlay, iPhone, Siri and
+CarlinKit are names of their owners, who do not endorse or support it.

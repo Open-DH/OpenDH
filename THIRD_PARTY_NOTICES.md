@@ -1,0 +1,46 @@
+# Third-party notices
+
+## CPC200-CCPA protocol research
+
+Message numbers, field layouts and behaviour in `carplay/adapter/cpc200_protocol.h` were
+partly taken from the community documentation in `lvalen91/CPC200-CCPA_resources`, which is
+published under this license:
+
+    MIT License
+    
+    Copyright (c) 2025 lvalen91
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+That project's firmware files and tools are not included here.
+
+## Libraries used at run time, not included
+
+The program links to libusb-1.0 (LGPL-2.1-or-later), ALSA `libasound` (LGPL-2.1-or-later),
+libX11 and libXi (MIT/X11) and glibc (LGPL-2.1-or-later), as installed on the head unit,
+and loads libXtst (MIT/X11). It starts GStreamer's `gst-launch-0.10` and the D-Bus tools as
+separate programs. None of them is distributed here.
+
+`carplay/tests/include/` contains stand-ins written for the tests of this project. They
+repeat names and values of public interfaces, and are not copies of those libraries' headers.
+
+## Images
+
+`docs/images/` is the OpenDH logo. The letters of its tagline are outlines drawn from Noto
+Sans (SIL Open Font License 1.1). No font file is included.

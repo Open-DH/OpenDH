@@ -1,0 +1,52 @@
+# Compatibility and limits
+
+## What it was made for
+
+| | Known to match | Everything else |
+|---|---|---|
+| Car | 2015 Genesis sedan, US, 9.2-inch premium head unit | Unknown |
+| Head unit | Intel Atom, 32-bit; MeeGo with Linux 2.6.37, glibc 2.15, GStreamer 0.10, X11 | Will not run |
+| Adapter | CarlinKit CPC200-CCPA, model A15W, USB 1314:1520 and 1314:1521 | Other CPC200 models: unknown |
+| Phone | iPhone with wireless CarPlay | Android Auto: not implemented |
+
+The smaller 8-inch head unit is a different computer. Cars from other regions may use the
+same screen with another amplifier, sound layout or software build. **We have no evidence
+for any of them.** For microphone work, check these first, because each is taken from one
+US car: capture device `hw:1,0,3` and its left channel, voice output `hw:0,0`, mixing
+channel 1, main channel `0x41`, GPIO 230, and the D-Bus messages in the
+[audio guide](AUDIO.md).
+
+## This source and the car
+
+Three versions matter:
+
+| Version | Where it ran |
+|---|---|
+| The frontend installed in one US car | Daily use: picture, touch, keys, music, Siri and calls in both directions |
+| That version plus two fixes | Emulator only. The fixes: return to the factory screen when the phone leaves but the adapter stays; tolerate a late first key frame |
+| **This source** | The second version, without an instrument-cluster feature that is not part of this preview, and with rewritten comments |
+
+So nothing here was compiled from this repository and then driven. The DevKit's compiler
+(GCC 4.6) is also not the one that built the installed program.
+
+## Test results for this preview
+
+| Check | Result |
+|---|---|
+| Host tests | 29 passed, 0 failed, 0 skipped |
+| Build with the DevKit compiler | No warnings |
+| ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
+| Emulator, CarPlay suite | **Not run yet on this source.** The same code with the cluster feature passed all 19 checks |
+| Real adapter, real phone, car | Not run with this source |
+
+## Known limits
+
+- **Not an installer.** Starting at boot, the Home icon and recovery are separate and not here.
+- **Bluetooth and factory calls** at the same time as CarPlay voice: untested and
+  unsupported ([details](AUDIO.md#bluetooth-factory-calls-and-who-owns-the-microphone)).
+- **Loud speech clips** in the converter, before our code.
+- **Echo** for the other side of a call: unknown.
+- **Overlapping media and voice** on the main output are queued, not mixed.
+- **Paths are fixed** in `/tmp` and `/home/meego/genesis_carplay`.
+- **`--keys-release-file`** keeps 127 characters; a longer path is cut without a message.
+- **Camera hand-over** follows a window name. It is not a safety function.

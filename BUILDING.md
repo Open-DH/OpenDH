@@ -1,0 +1,51 @@
+# Building
+
+One Makefile, three levels. Each needs more than the one before.
+
+| Level | Command | Needs |
+|---|---|---|
+| Host tests | `make host-test` | Linux, `make`, a C compiler (GCC), Python 3.8+ |
+| Head-unit binary | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux |
+| Emulator | [Testing](docs/TESTING.md#emulator) | The above, plus the DevKit emulator and your own firmware files |
+
+`make doctor` says what is missing for each level, and `make help` lists the targets. No
+root access is needed. Everything is written to `build/`, or to `BUILD=DIR`.
+
+## With the DevKit
+
+```sh
+/path/to/DevKit/genesisctl sdk setup          # once; see the DevKit's own guide
+make doctor    OPENDH_DEVKIT=/path/to/DevKit
+make           OPENDH_DEVKIT=/path/to/DevKit
+make check-abi OPENDH_DEVKIT=/path/to/DevKit
+```
+
+The two checkouts can be anywhere. The product reads the compiler path from
+`genesisctl sdk env` and nothing else from the DevKit tree. [devkit.json](devkit.json)
+records the DevKit revision this source was tested with; `make doctor` prints a note when
+yours differs. A `null` there means that no published revision exists yet.
+
+## With another toolchain
+
+Set `OPENDH_CC` to one executable that already targets the head unit:
+
+```sh
+make OPENDH_CC=/path/to/my-i686-cc
+```
+
+It must produce 32-bit x86 programs for **glibc 2.15 or older** and find headers and link
+libraries for ALSA, libX11, libXi and libusb-1.0. If your compiler needs options, wrap it
+in a small script. `make` compiles a probe first and stops with the reason if something is
+missing. `CFLAGS` and `LDLIBS` can be set on the command line.
+
+A compiler for a current distribution does not work, even with `-m32`: the program would
+need a newer glibc than the head unit has.
+
+## What comes out
+
+`build/genesis_carplay`, a dynamically linked i686 program. It needs `libusb-1.0`,
+`libX11`, `libXi`, `libasound` and glibc. `libXtst` and the factory's `gst-launch-0.10`,
+`dbus-send` and `dbus-monitor` are used at run time.
+
+No compiler, header, sysroot or factory file is included in this repository. Do not add one
+to make a check pass.
