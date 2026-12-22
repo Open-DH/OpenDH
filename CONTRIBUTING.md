@@ -3,9 +3,9 @@
 Before you send a change: `make host-test` passes, and `python3 tools/check_docs.py` is
 clean. Say which level you tested at: host, emulator, real adapter, or car.
 
-**Where changes go.** The project's main repository is private and is not on GitHub. GitHub
-holds a copy of its `main`, so do not commit there: such a change would not reach the project
-and could be lost.
+**Where changes go.** This GitHub repository is the source of truth. Fork it, work on a
+branch, and open a pull request against `main`. Pull requests are reviewed and merged here,
+and your commits keep your name.
 
 **Evidence.** Keep these apart, in code comments and in documents:
 
