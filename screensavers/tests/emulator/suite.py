@@ -10,7 +10,9 @@ SIMULATED: OpenGL ES (a software renderer), the adapter, the phone, video output
 controller. A pass says nothing about frame rate or the graphics hardware.
 """
 import os
+import struct
 import time
+import zlib
 
 NAME = "screensavers"
 LABEL = "SIMULATED OpenGL ES, adapter, phone and vehicle controller; the programs are real"
@@ -45,6 +47,27 @@ class Saver:
 
     def text(self):
         return self.ctx.out("tail -8 %s 2>/dev/null; true" % self.log)
+
+
+def lit(path):
+    """How many pixels of a panel screenshot (8-bit RGB, unfiltered rows) are clearly not black."""
+    data = open(path, "rb").read()
+    width, height, depth, colour = struct.unpack(">IIBB", data[16:26])
+    if (depth, colour) != (8, 2):
+        raise ValueError("%s: not an 8-bit RGB PNG" % path)
+    at, packed = 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        if kind == b"IDAT":
+            packed += data[at + 8:at + 8 + size]
+        at += size + 12
+    raw, row, count = zlib.decompress(packed), width * 3 + 1, 0
+    for y in range(height):
+        line = raw[y * row:(y + 1) * row]
+        if line[0]:
+            raise ValueError("%s: filtered PNG rows" % path)
+        count += sum(1 for px in zip(line[1::3], line[2::3], line[3::3]) if max(px) > 60)
+    return count
 
 
 def hidden(ctx):
@@ -115,7 +138,10 @@ def beside_carplay(ctx, shims):
         up, gone = s.shown(), carplay_is(ctx, "1", 10)
         time.sleep(4)            # past the 2 s in which CarPlay may still unmap
         alive = bool(ctx.pids(name))
-        ctx.screenshot(name)
+        # Some start black for a few frames, and the software renderer may need seconds for them.
+        drawn, secs = ctx.wait(lambda: lit(ctx.screenshot(name)) > 2000, 45)
+        ctx.check("%s draws a picture" % name, bool(drawn) and ctx.front() == name,
+                  {"seconds": round(secs, 1), "front": ctx.front(), "log": s.text()})
         ctx.tap(640, 360)
         code, secs = s.ended()
         back = carplay_is(ctx, "0")

@@ -156,7 +156,8 @@ static void corner_uv(const cam_t *now, const cam_t *f, double px, double py, GL
     uv[1] = (GLfloat)(qy / MAP_K * 0.5 + 0.5);
 }
 
-static void draw_map(float b)
+/* 0 until the first map is complete */
+static int draw_map(float b)
 {
     cam_t now;
     const ss_rt_t *back;
@@ -165,20 +166,19 @@ static void draw_map(float b)
     now.x = g_x; now.y = g_y; now.hd = g_hd; now.scale = g_scale;
     if (!g_cache) {
         map_pass(&now, 1.0, g_h, b);
-        return;
+        return 1;
     }
     back = &g_rt[!g_front];
-    /* one band of the back target per frame (all of it the first time) */
+    /* One band of the back target per frame, the first map too: the camera, a key or a tap is
+       only seen between frames, so no frame may cost a whole map. */
     if (g_strip == 0) g_cb = now;
     ss_rt_bind(back);
     glEnable(GL_SCISSOR_TEST);
-    do {
-        y0 = back->h * g_strip / g_strips;
-        y1 = back->h * (g_strip + 1) / g_strips;
-        glScissor(0, y0, back->w, y1 - y0);
-        map_pass(&g_cb, MAP_K, back->h, b);
-        g_strip++;
-    } while (!g_built && g_strip < g_strips);
+    y0 = back->h * g_strip / g_strips;
+    y1 = back->h * (g_strip + 1) / g_strips;
+    glScissor(0, y0, back->w, y1 - y0);
+    map_pass(&g_cb, MAP_K, back->h, b);
+    g_strip++;
     glDisable(GL_SCISSOR_TEST);
     ss_rt_bind(NULL);
     if (g_strip >= g_strips) {
@@ -187,8 +187,10 @@ static void draw_map(float b)
         g_strip = 0;
         g_built = 1;
     }
+    if (!g_built) return 0;
     for (i = 0; i < 4; i++) corner_uv(&now, &g_cf, i & 1 ? 1.0 : -1.0, i & 2 ? 1.0 : -1.0, uv + i * 2);
     ss_rt_blit(&g_rt[g_front], uv);
+    return 1;
 }
 
 static void topo_draw(double t, const ss_in_t *in)
@@ -198,7 +200,7 @@ static void topo_draw(double t, const ss_in_t *in)
     int n = g_np + 1, i;
     static float sx[MAXP + 1], sy[MAXP + 1];
 
-    draw_map(b);
+    if (!draw_map(b)) return;        /* black for the first g_strips frames */
 
     /* route: points to screen (heading up, car at CAR_Y), then a strip around them */
     for (i = 0; i < n; i++) {

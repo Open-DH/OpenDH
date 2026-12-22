@@ -58,7 +58,7 @@ static const test_case CASES[] = {
 
 static const test_case *now_case;
 static double now = 100.0, first = -1.0, done_at;
-static int events[4], nevents, acted, small_done;
+static int events[4], nevents, acted, small_done, first_draws, most_draws;
 
 /* compiled with -Dclock_gettime=fake_clock_gettime */
 int clock_gettime(clockid_t id, struct timespec *ts)
@@ -73,9 +73,12 @@ static void put(const char *path, const char *text, const char *mode)
 
 void fake_frame(void)
 {
+    static int last;
     const char *w = now_case->what;
     now += 0.02;
-    if (first < 0) first = now;
+    if (first < 0) { first = now; first_draws = fake_draws; }
+    else if (fake_draws - last > most_draws) most_draws = fake_draws - last;
+    last = fake_draws;
     done_at = now - first;
     if (done_at > 15.0) { fprintf(stderr, "still running after 15 s\n"); _exit(99); }
     if (acted && !strcmp(w, "small+term") && !small_done && done_at > now_case->at + 1.0) { small_done = 1; raise(SIGTERM); }
@@ -120,6 +123,8 @@ static int run_case(const test_case *c)
     if (after > before + (strstr(c->what, "win:") || strstr(c->what, "small") ? 1 : 0)) { fprintf(stderr, "its window is still there\n"); return 1; }
     if (!acted || done_at > c->at + c->by + 0.021) { fprintf(stderr, "ended %.2f s after the start, event at %.2f\n", done_at, c->at); return 1; }
     if (!strcmp(c->what, "win:AppRadio") && done_at < 1.9) { fprintf(stderr, "no grace period\n"); return 1; }
+    /* The camera is only seen between frames, so the first one may not do extra work. */
+    if (first_draws > most_draws) { fprintf(stderr, "the first frame draws %d times, later ones at most %d\n", first_draws, most_draws); return 1; }
     if (!fake_draws) { fprintf(stderr, "nothing was drawn\n"); return 1; }
     return 0;
 }

@@ -50,15 +50,16 @@ per second there, parked, with `--demo`:
 
 River, Aurora and Topo were changed after that to draw their costly parts smaller. **The changed
 versions, which are the ones here, have not been measured on a car.** This source also differs
-from those builds in three rules: CarPlay is not asked back when another window covered the
+from those builds in four ways: CarPlay is not asked back when another window covered the
 screensaver; Space asks it back after the knob or a steering-wheel button, as the others do;
-and it is asked back when the picture cannot start.
+it is asked back when the picture cannot start; and Topo draws its first map over 12 frames,
+black until then, so that the reverse camera never waits for a whole map.
 
 | Check of this source | Result |
 |---|---|
 | Host tests | 6 of the 36 above |
 | Build with the DevKit compiler, ABI check | No warnings; passes |
-| Emulator | Not run yet |
+| Emulator, screensaver suite | 75 passed, 0 failed, 0 skipped. OpenGL ES, adapter and phone are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
 | Car | Not run |
 
 ## Known limits

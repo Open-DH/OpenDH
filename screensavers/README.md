@@ -55,7 +55,9 @@ not come back over it. It is used only when `AO_DRIVE=1` or `SS_APP=1` says that
 waiting for the result. With `SS_APP=1`, holding a finger for 0.7 s ends it with 30: show this
 screensaver's settings.
 
-**The camera check follows a window name. It is not a safety function.**
+**The camera check follows a window name. It is not a safety function.** It runs between
+frames, so a slow frame delays it. A scene must not do extra work in its first frame; the host
+tests compare the first frame's drawing calls with the later ones.
 
 How buttons are seen: the program reads the "Hard Keys" and "Dial Encoders" input devices
 without grabbing them. While the CarPlay frontend holds its key grab, those are silent, so
