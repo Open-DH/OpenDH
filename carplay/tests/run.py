@@ -3,7 +3,8 @@
 
     run.py [--build DIR] [--jobs N] [-k WORD] [--list]
 
-Every test compiles the real source files of carplay/ with fake devices around them.
+Every test compiles the real source files of carplay/ or screensavers/ with fake devices
+around them.
 Results count separately: pass, fail, skip. Exit status 0 only if nothing failed.
 """
 import argparse
@@ -19,6 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SRC, ADAPTER = HERE.parent / "src", HERE.parent / "adapter"
+SAVERS = HERE.parent.parent / "screensavers"
 CC = shlex.split(os.environ.get("CC", "cc"))
 FLAGS = ["-std=c99", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-misleading-indentation",
          "-Wno-format-truncation", "-ffunction-sections", "-fdata-sections",
@@ -96,6 +98,23 @@ def touch_setup(work):
     return {"sources": [work / "touch.o"], "args": [work / "touch.fifo", "2"]}
 
 
+def saver_setup(work):
+    """The generated headers of the screensavers, and directories of the test's own."""
+    subprocess.run([sys.executable, str(SAVERS / "tools/glsl.py"), str(SAVERS / "src/glsl"), str(work / "glsl.h")], check=True)
+    if "Topo" in work.name:
+        tool = work / "make_terrain"
+        subprocess.run([*CC, "-O2", "-o", str(tool), str(SAVERS / "tools/make_terrain.c"), "-lm"], check=True)
+        subprocess.run([str(tool), str(work / "terrain.h"), str(work / "terrain.ppm")], check=True, stdout=subprocess.DEVNULL)
+    return {"flags": ["-D_XOPEN_SOURCE=700", f"-I{SAVERS / 'src'}", f"-I{SAVERS / 'tests/include'}", f"-I{work}",
+                      *(f'-D{k}="{work / v}"' for k, v in (("SS_TMP", "tmp"), ("SS_FRONTEND", "frontend"), ("SS_HOME", "home")))]}
+
+
+def saver(title, sources):
+    return test(f"screensavers: {title} ends when it must", SAVERS / "tests/saver_test.c",
+                [SAVERS / "tests/fake_gl.c", "fake_x.c", *(SAVERS / "src" / s for s in sources)],
+                ["-Dmain=saver_main", "-Dclock_gettime=fake_clock_gettime"], setup=saver_setup)
+
+
 WORK = object()          # replaced by the test's own empty directory
 ROUTE, POLICY = SRC / "audio_route.c", SRC / "source_policy.c"
 ALL = sorted(SRC.glob("*.c")) + sorted(ADAPTER.glob("*.c"))
@@ -132,6 +151,13 @@ TESTS = [
     test("logs: run.log rotation", "owned_log_test.c", args=(WORK,)),
     test("logs: decoder log cap", "video_log_test.c", args=(WORK,)),
     test("emulator suite: fails on a dead frontend", "emulator_suite_test.py"),
+    test("screensavers: settings, inputs, keys", SAVERS / "tests/inputs_test.c", [SAVERS / "tests/fake_gl.c"], setup=saver_setup),
+    test("screensavers: settings, inputs, keys (Space)", SAVERS / "tests/inputs_test.c", [SAVERS / "tests/fake_gl.c"],
+         ["-DSPACE"], setup=saver_setup),
+    saver("Space", ["ss_space.c"]),
+    saver("River", ["ss_river.c", "sshost.c"]),
+    saver("Aurora", ["ss_aurora.c", "sshost.c"]),
+    saver("Topo", ["ss_topo.c", "sshost.c"]),
     test("whole frontend: start, single copy, stop", "host_smoke_test.py", ALL),
 ]
 # These use the frontend's fixed /tmp paths, so they never overlap.
@@ -152,7 +178,7 @@ def run_one(t, root):
         extra = t["setup"](work) if t["setup"] else {}
         srcs = [HERE / s if isinstance(s, str) else s for s in t["sources"]] + extra.get("sources", [])
         exe = work / "test"
-        if t["source"].endswith(".c"):
+        if str(t["source"]).endswith(".c"):
             srcs = [HERE / t["source"], *srcs]
         else:
             exe = work / "genesis_carplay"
@@ -165,7 +191,7 @@ def run_one(t, root):
         for run in t["runs"]:
             args = [str(work) if a is WORK else str(a) for a in [*t["args"], *extra.get("args", []), *run]]
             cmd = [str(exe), *args]
-            if t["source"].endswith(".py"):
+            if str(t["source"]).endswith(".py"):
                 cmd = [sys.executable, str(HERE / t["source"]), str(exe), str(work)]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env, cwd=work)
             out += r.stdout + r.stderr

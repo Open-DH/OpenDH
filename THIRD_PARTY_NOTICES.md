@@ -44,7 +44,11 @@ libX11 and libXi (MIT/X11) and glibc (LGPL-2.1-or-later), as installed on the he
 and loads libXtst (MIT/X11). It starts GStreamer's `gst-launch-0.10` and the D-Bus tools as
 separate programs. None of them is distributed here.
 
-`carplay/tests/include/` contains stand-ins written for the tests of this project. They
+The screensavers link to libX11, glibc and the head unit's own EGL and OpenGL ES libraries, which
+are proprietary and are not distributed here. Their shaders and the landscape generator are part
+of this project; no picture, map or font of others is used.
+
+`carplay/tests/include/` and `screensavers/tests/include/` contain stand-ins written for the tests of this project. They
 repeat names and values of public interfaces, and are not copies of those libraries' headers.
 
 ## Images

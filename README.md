@@ -7,8 +7,9 @@
 
 OpenDH adds modern software to the original 9.2-inch head unit of the 2015 Genesis sedan
 (32-bit Atom, MeeGo Linux). This repository holds the product's application source. The
-first component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
-adapter and works beside the factory software, not instead of it.
+main component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
+adapter. Four screensavers are the second. Both work beside the factory software, not instead
+of it.
 
 **This is source to read, build and test. It is not an installer.** There is no package,
 no install step and no supported way to put it on a car from here. Read
@@ -20,6 +21,7 @@ no install step and no supported way to put it on a car from here. Read
 |---|---|
 | Understand the microphone and sound | [Audio guide](docs/AUDIO.md) |
 | Understand the whole frontend | [Architecture](docs/ARCHITECTURE.md) |
+| Understand the screensavers | [Screensavers](screensavers/README.md) |
 | Compile it | [Building](BUILDING.md) |
 | Run the tests, with no hardware | [Testing](docs/TESTING.md) |
 | Look up a symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
@@ -35,7 +37,8 @@ make host-test      # a C compiler and Python 3.8+ are enough
 |---|---|
 | `carplay/adapter/` | USB client and session protocol for the CPC200-CCPA |
 | `carplay/src/` | The frontend: video, playback, microphone, input, factory hand-over |
-| `carplay/tests/` | Host tests of the same source files, with fake devices |
+| `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver tests |
+| `screensavers/` | Space, River, Aurora and Topo: source, shaders, tests |
 | `tools/`, `Makefile`, `ci/` | Build entry point, dependency check, sample CI job |
 
 The iPhone talks to the adapter, and the adapter does the CarPlay protocol. OpenDH does not
@@ -54,8 +57,8 @@ and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
 |---|---|
 | Host tests | Run here, no hardware |
 | Compiles for the head unit | Yes, with the DevKit's compiler |
-| Runs in the emulator | Yes, with a simulated adapter and phone: all 20 checks pass |
-| Used on a real car | A close ancestor of this source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
+| Runs in the emulator | CarPlay: yes, with a simulated adapter and phone, all 20 checks pass. [Screensavers](docs/COMPATIBILITY.md#screensavers) |
+| Used on a real car | A close ancestor of the CarPlay source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
 | Other cars and regions | Unknown |
 
 ## License and names

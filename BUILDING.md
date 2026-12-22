@@ -5,7 +5,7 @@ One Makefile, three levels. Each needs more than the one before.
 | Level | Command | Needs |
 |---|---|---|
 | Host tests | `make host-test` | Linux, `make`, a C compiler (GCC), Python 3.8+ |
-| Head-unit binary | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux |
+| Head-unit programs | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux |
 | Emulator | [Testing](docs/TESTING.md#emulator) | The above, plus the DevKit emulator and your own firmware files |
 
 `make doctor` says what is missing for each level, and `make help` lists the targets. No
@@ -34,9 +34,10 @@ make OPENDH_CC=/path/to/my-i686-cc
 ```
 
 It must produce 32-bit x86 programs for **glibc 2.15 or older** and find headers and link
-libraries for ALSA, libX11, libXi and libusb-1.0. If your compiler needs options, wrap it
+libraries for ALSA, libX11, libXi, libusb-1.0, EGL and OpenGL ES 2.0. If your compiler needs options, wrap it
 in a small script. `make` compiles a probe first and stops with the reason if something is
-missing. `CFLAGS` and `LDLIBS` can be set on the command line.
+missing. `CFLAGS` and `LDLIBS` (CarPlay), `SS_CFLAGS` and `SS_LDLIBS` (screensavers) can be set
+on the command line.
 
 A compiler for a current distribution does not work, even with `-m32`: the program would
 need a newer glibc than the head unit has.
@@ -46,6 +47,10 @@ need a newer glibc than the head unit has.
 `build/genesis_carplay`, a dynamically linked i686 program. It needs `libusb-1.0`,
 `libX11`, `libXi`, `libasound` and glibc. `libXtst` and the factory's `gst-launch-0.10`,
 `dbus-send` and `dbus-monitor` are used at run time.
+
+`build/ss_space`, `ss_river`, `ss_aurora` and `ss_topo`, the [screensavers](screensavers/README.md).
+They need `libX11`, `libEGL`, `libGLESv2` and glibc. `make carplay` and `make screensavers` build
+one of the two.
 
 No compiler, header, sysroot or factory file is included in this repository. Do not add one
 to make a check pass.

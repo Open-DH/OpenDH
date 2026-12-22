@@ -33,11 +33,34 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 
 | Check | Result |
 |---|---|
-| Host tests | 30 passed, 0 failed, 0 skipped |
+| Host tests | 36 passed, 0 failed, 0 skipped |
 | Build with the DevKit compiler | No warnings |
 | ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
 | Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
 | Real adapter, real phone, car | Not run with this source |
+
+## Screensavers
+
+Earlier builds of the four [screensavers](../screensavers/README.md) ran on one US car. Frames
+per second there, parked, with `--demo`:
+
+| Space | River | Aurora | Topo |
+|---|---|---|---|
+| 57 | 24 | 13 | 7.5 |
+
+River, Aurora and Topo were changed after that to draw their costly parts smaller. **The changed
+versions, which are the ones here, have not been measured on a car.** This source also differs
+from those builds in four ways: CarPlay is not asked back when another window covered the
+screensaver; Space asks it back after the knob or a steering-wheel button, as the others do;
+it is asked back when the picture cannot start; and Topo draws its first map over 12 frames,
+black until then, so that the reverse camera never waits for a whole map.
+
+| Check of this source | Result |
+|---|---|
+| Host tests | 6 of the 36 above |
+| Build with the DevKit compiler, ABI check | No warnings; passes |
+| Emulator, screensaver suite | 75 passed, 0 failed, 0 skipped. OpenGL ES, adapter and phone are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
+| Car | Not run |
 
 ## Known limits
 
@@ -47,6 +70,7 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 - **Loud speech clips** in the converter, before our code.
 - **Echo** for the other side of a call: unknown.
 - **Overlapping media and voice** on the main output are queued, not mixed.
-- **Paths are fixed** in `/tmp` and `/home/meego/genesis_carplay`.
+- **Paths are fixed** in `/tmp`, `/home/meego/genesis_carplay` and `/home/meego/genesis_space`.
+- **Nothing starts the screensavers** or gives them speed or music.
 - **`--keys-release-file`** keeps 127 characters; a longer path is cut without a message.
 - **Camera hand-over** follows a window name. It is not a safety function.

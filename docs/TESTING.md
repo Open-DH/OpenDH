@@ -21,7 +21,7 @@ python3 carplay/tests/run.py --build out    # keep programs and output
 
 They need a C compiler and Python 3.8, no root and no hardware, and take about half a
 minute. Each test compiles the real source files. Small stand-in headers replace ALSA,
-Xlib and libusb ([why](../carplay/tests/include/README.md)). The result line counts passed,
+Xlib, libusb, EGL and OpenGL ES ([why](../carplay/tests/include/README.md)). The result line counts passed,
 failed and skipped tests separately. A skipped test gives its reason and is not a pass.
 
 | You are changing | Run | What it checks |
@@ -32,6 +32,7 @@ failed and skipped tests separately. A skipped test gives its reason and is not 
 | Foreground | `-k foreground` | Phone gone with the adapter attached, adapter removed, late key frame, dead decoder, HOME, camera, full-screen factory window |
 | Source ownership | `-k takeover` | User selection, factory takeover, races, no fighting |
 | Input | `-k input` | Touch reader, key grab and return, release, loan to another app |
+| Screensavers | `-k screensavers` | Every way each program ends, its exit code, what it asks of CarPlay, refusal under the camera, settings and input files |
 | Lifecycle | `-k lifecycle`, `-k whole` | One copy, session replaced under load, workers that fail to start, start and stop of the full program |
 
 The microphone tests use generated samples. They show what our code does with samples, not
@@ -61,6 +62,19 @@ decoder, a late key frame and a clean stop.
 Give the guest 2 GB of memory, and check that the factory HOME screen is in front before the
 first run. On a busy computer the timing checks can fail; repeat them before you suspect the
 frontend.
+
+### Screensavers
+
+```sh
+make emulator-test-screensavers OPENDH_DEVKIT=/path/to/DevKit
+```
+
+This runs the DevKit's app checks on each of the four, then [suite.py](../screensavers/tests/emulator/suite.py),
+which runs them beside the frontend. It also builds the DevKit's software OpenGL ES in the DevKit
+checkout. The emulator has no graphics chip, so a picture takes a good part of a second and the
+run says nothing about frame rate.
+
+### Which DevKit
 
 It needs the DevKit revision in [devkit.json](../devkit.json) or a later one. **The DevKit is not
 public yet**, so you need access to it. The project's own results are in

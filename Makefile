@@ -27,15 +27,25 @@ ADPT := cpc200_usb cpc200_session
 OBJS := $(SRC:%=$(BUILD)/obj/%.o) $(ADPT:%=$(BUILD)/obj/%.o)
 HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
 
-.PHONY: all help doctor host-test emulator-test docs-check check-abi clean
-all: $(APP)
+SAVERS      := $(addprefix $(BUILD)/,ss_space ss_river ss_aurora ss_topo)
+SS          := screensavers
+SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-stack-protector
+SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
+SS_PROFILES := river aurora topo space
+
+.PHONY: all carplay screensavers help doctor host-test emulator-test emulator-test-screensavers docs-check check-abi clean
+all: carplay screensavers
+carplay: $(APP)
+screensavers: $(SAVERS)
 
 help:
 	@echo "make host-test                      unit tests on this computer"
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
-	@echo "make            OPENDH_DEVKIT=DIR   build $(APP) for the head unit"
+	@echo "make            OPENDH_DEVKIT=DIR   build everything for the head unit into $(BUILD)/"
+	@echo "make carplay | screensavers         build one of the two"
 	@echo "make check-abi  OPENDH_DEVKIT=DIR   build, then check it against the head unit's ABI"
 	@echo "make emulator-test OPENDH_DEVKIT=DIR  build, then the CarPlay suite in the DevKit's emulator"
+	@echo "make emulator-test-screensavers OPENDH_DEVKIT=DIR  build, then the screensaver suite"
 	@echo "make clean                          remove $(BUILD)/"
 
 doctor:
@@ -58,17 +68,44 @@ $(BUILD)/obj/%.o: carplay/adapter/%.c $(HDRS) Makefile | $(BUILD)/toolchain.ok
 $(APP): $(OBJS)
 	$(OPENDH_CC) $(CFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
+# The shaders and the landscape under Topo become C headers on this computer.
+$(BUILD)/ss/glsl.h: $(wildcard $(SS)/src/glsl/*) $(SS)/tools/glsl.py
+	@mkdir -p $(@D)
+	$(PYTHON) $(SS)/tools/glsl.py $(SS)/src/glsl $@
+
+$(BUILD)/ss/terrain.h: $(SS)/tools/make_terrain.c
+	@mkdir -p $(@D)
+	$(CC) -O2 -o $(@D)/make_terrain $< -lm
+	$(@D)/make_terrain $@ $(@D)/terrain.ppm
+
+$(BUILD)/ss_topo: $(BUILD)/ss/terrain.h
+
+$(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS)/src/ss_rules.h Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -o $@ $< $(SS_LDLIBS)
+
+$(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS)/src/ss_rules.h $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_LDLIBS)
+
 docs-check:
 	$(PYTHON) tools/check_docs.py
 
-check-abi: $(APP)
+check-abi: $(APP) $(SAVERS)
 	@test -n '$(GENESISCTL)' || { echo "check-abi needs OPENDH_DEVKIT=DIR"; exit 2; }
-	'$(GENESISCTL)' sdk check $(APP)
+	'$(GENESISCTL)' sdk check $(APP) $(SAVERS)
 
 # Needs the DevKit's emulator, prepared once with your own firmware files.
 emulator-test: $(APP)
 	@test -n '$(GENESISCTL)' || { echo "emulator-test needs OPENDH_DEVKIT=DIR"; exit 2; }
 	'$(GENESISCTL)' emulator test --suite-file '$(CURDIR)/carplay/tests/emulator/suite.py' --build '$(abspath $(BUILD))'
+
+# The generic app checks on each screensaver, then the checks beside the frontend. They draw with
+# the DevKit's software OpenGL ES.
+emulator-test-screensavers: $(APP) $(SAVERS)
+	@test -n '$(GENESISCTL)' || { echo "emulator-test-screensavers needs OPENDH_DEVKIT=DIR"; exit 2; }
+	OPENDH_CC='$(OPENDH_CC)' $(MAKE) -s -C '$(OPENDH_DEVKIT)/qemu/gles'
+	OPENDH_GLES='$(abspath $(OPENDH_DEVKIT))/qemu/gles/out' '$(GENESISCTL)' emulator test --suite conformance \
+	  $(SS_PROFILES:%=--app '$(CURDIR)/$(SS)/tests/emulator/%.ini') \
+	  --suite-file '$(CURDIR)/$(SS)/tests/emulator/suite.py' --build '$(abspath $(BUILD))'
 
 clean:
 	rm -rf $(BUILD)

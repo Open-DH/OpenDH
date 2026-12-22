@@ -20,10 +20,13 @@ PROBE = """#define _GNU_SOURCE
 #include <alsa/asoundlib.h>
 #include <X11/Xlib.h>
 #include <libusb-1.0/libusb.h>
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include <gnu/libc-version.h>
 int XFreeDeviceList(void *);
 int main(void)
-{ return XOpenDisplay(0) && XFreeDeviceList(0) && libusb_init(0) && snd_pcm_close(0) && gnu_get_libc_version(); }
+{ return XOpenDisplay(0) && XFreeDeviceList(0) && libusb_init(0) && snd_pcm_close(0) && gnu_get_libc_version()
+         && eglGetDisplay(0) && glCreateProgram(); }
 """
 
 
@@ -38,7 +41,7 @@ def host():
 
 
 def target():
-    """Compile and link one small program that uses every library the frontend links."""
+    """Compile and link one small program that uses every library the programs link."""
     cc = os.environ.get("OPENDH_CC", "")
     kit = os.environ.get("OPENDH_DEVKIT", "")
     if not cc:
@@ -53,10 +56,11 @@ def target():
         src, exe = Path(t) / "probe.c", Path(t) / "probe"
         src.write_text(PROBE)
         r = subprocess.run([cc, "-std=c99", "-o", str(exe), str(src), "-lusb-1.0", "-lX11", "-lXi", "-lasound",
+                            "-lEGL", "-lGLESv2",
                             "-lpthread", "-ldl", "-lrt", "-lm"], capture_output=True, text=True)
         if r.returncode:
             lines = [x for x in r.stderr.splitlines() if "error" in x or "cannot find" in x] or r.stderr.splitlines()
-            return ["the target compiler lacks a header or library the frontend needs:", *("  " + x for x in lines[:6])]
+            return ["the target compiler lacks a header or library the programs need:", *("  " + x for x in lines[:6])]
         head = exe.read_bytes()[:20]
         if head[:5] != b"\x7fELF\x01" or struct.unpack("<H", head[18:20])[0] != 3:
             return [f"{cc} does not produce 32-bit x86 programs, so its output cannot run on the head unit"]
