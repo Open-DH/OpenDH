@@ -45,7 +45,7 @@ contain a CarPlay receiver, and does not do authentication with the phone.
 
 The **OpenDH DevKit** is a separate project with the target compiler, headers, ABI check
 and head-unit emulator. This repository only calls its command line, through a path you
-give (`OPENDH_DEVKIT`). The DevKit is not published yet. Without it you can read everything
+give (`OPENDH_DEVKIT`). The DevKit is not public yet. Without it you can read everything
 and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
 
 ## State of this preview
@@ -54,6 +54,7 @@ and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
 |---|---|
 | Host tests | Run here, no hardware |
 | Compiles for the head unit | Yes, with the DevKit's compiler |
+| Runs in the emulator | Yes, with a simulated adapter and phone: all 20 checks pass |
 | Used on a real car | A close ancestor of this source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
 | Other cars and regions | Unknown |
 

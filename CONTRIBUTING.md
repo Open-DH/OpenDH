@@ -3,6 +3,10 @@
 Before you send a change: `make host-test` passes, and `python3 tools/check_docs.py` is
 clean. Say which level you tested at: host, emulator, real adapter, or car.
 
+**Where changes go.** The project's main repository is private and is not on GitHub. GitHub
+holds a copy of its `main`, so do not commit there: such a change would not reach the project
+and could be lost.
+
 **Evidence.** Keep these apart, in code comments and in documents:
 
 - *measured in the car*: say which unit and region;

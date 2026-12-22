@@ -65,7 +65,8 @@ static const char *opt_snapshot_log = "/home/meego/genesis_carplay/stall_snapsho
  * previous 250x100 mm (2.5:1) value produced a measured 1.406x vertical stretch,
  * which the head unit then displays 1:1 on its 16:9 panel.
  *
- * The default below, 204 x 114 mm for the 1280x720 raster, matches this 9.2-inch panel.
+ * The default below, 204 x 114 mm for the 1280x720 raster, is what a newer factory software
+ * version declares for its own CarPlay display. It was read there, not measured on the panel.
  *
  * Optional override, read once at startup from the writable config partition:
  *   /app/data/genesis_carplay_display_mm   containing  "W H"  in millimetres

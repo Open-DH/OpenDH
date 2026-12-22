@@ -131,6 +131,7 @@ TESTS = [
          [p for p in ALL if p.name != "main.c"], runs=(("1",), ("2",), ("3",))),
     test("logs: run.log rotation", "owned_log_test.c", args=(WORK,)),
     test("logs: decoder log cap", "video_log_test.c", args=(WORK,)),
+    test("emulator suite: fails on a dead frontend", "emulator_suite_test.py"),
     test("whole frontend: start, single copy, stop", "host_smoke_test.py", ALL),
 ]
 # These use the frontend's fixed /tmp paths, so they never overlap.

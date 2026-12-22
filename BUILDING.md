@@ -23,7 +23,7 @@ make check-abi OPENDH_DEVKIT=/path/to/DevKit
 The two checkouts can be anywhere. The product reads the compiler path from
 `genesisctl sdk env` and nothing else from the DevKit tree. [devkit.json](devkit.json)
 records the DevKit revision this source was tested with; `make doctor` prints a note when
-yours differs. A `null` there means that no published revision exists yet.
+yours differs.
 
 ## With another toolchain
 

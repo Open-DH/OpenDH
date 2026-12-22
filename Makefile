@@ -27,7 +27,7 @@ ADPT := cpc200_usb cpc200_session
 OBJS := $(SRC:%=$(BUILD)/obj/%.o) $(ADPT:%=$(BUILD)/obj/%.o)
 HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
 
-.PHONY: all help doctor host-test docs-check check-abi clean
+.PHONY: all help doctor host-test emulator-test docs-check check-abi clean
 all: $(APP)
 
 help:
@@ -35,6 +35,7 @@ help:
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
 	@echo "make            OPENDH_DEVKIT=DIR   build $(APP) for the head unit"
 	@echo "make check-abi  OPENDH_DEVKIT=DIR   build, then check it against the head unit's ABI"
+	@echo "make emulator-test OPENDH_DEVKIT=DIR  build, then the CarPlay suite in the DevKit's emulator"
 	@echo "make clean                          remove $(BUILD)/"
 
 doctor:
@@ -63,6 +64,11 @@ docs-check:
 check-abi: $(APP)
 	@test -n '$(GENESISCTL)' || { echo "check-abi needs OPENDH_DEVKIT=DIR"; exit 2; }
 	'$(GENESISCTL)' sdk check $(APP)
+
+# Needs the DevKit's emulator, prepared once with your own firmware files.
+emulator-test: $(APP)
+	@test -n '$(GENESISCTL)' || { echo "emulator-test needs OPENDH_DEVKIT=DIR"; exit 2; }
+	'$(GENESISCTL)' emulator test --suite-file '$(CURDIR)/carplay/tests/emulator/suite.py' --build '$(abspath $(BUILD))'
 
 clean:
 	rm -rf $(BUILD)

@@ -4,8 +4,9 @@
  *
  * Measured in the car: with mixing channel 1, 2 or 8 open, CarPlay voice written to the
  * main output (hw:0,1, amp main channel 0x41) is inaudible, and without mixing the same
- * voice is audible. The factory sends its own mixed sources (voice prompts, navigation
- * speech) to hw:0,0, so the mixing channel carries hw:0,0 and not the main channel.
+ * voice is audible. Inferred: the mixing channel carries hw:0,0 and not the main channel,
+ * because the sound configuration of a newer factory software version sends every mixed
+ * source (voice prompts, navigation speech) to hw:0,0.
  * This module opens plughw:0,0 only while wanted and closes it afterwards; callers never
  * block (queue, worker thread).
  */

@@ -30,6 +30,13 @@ published under this license:
 
 That project's firmware files and tools are not included here.
 
+## Interface information
+
+Device names, message numbers and D-Bus names of the head unit's own software appear where the
+program must talk to it. They were learned by measurement in a car and by studying the
+software installed on it. No factory program, source file, header, library, font or picture is
+included.
+
 ## Libraries used at run time, not included
 
 The program links to libusb-1.0 (LGPL-2.1-or-later), ALSA `libasound` (LGPL-2.1-or-later),

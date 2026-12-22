@@ -46,9 +46,24 @@ files that **you** supply. This repository contains none and does not say where 
 $OPENDH_DEVKIT/genesisctl emulator --help
 ```
 
-To use CarPlay there, something must play the adapter. The simulated adapter and its
-CarPlay test suite are **not part of the DevKit's first export**, so an outside developer
-cannot run that suite yet. The project's own results are in
+Prepare the emulator once, as the DevKit's guide describes. Then:
+
+```sh
+make emulator-test OPENDH_DEVKIT=/path/to/DevKit
+```
+
+This builds the frontend and runs [suite.py](../carplay/tests/emulator/suite.py) against it.
+The DevKit supplies the guest, a **simulated** CPC200-CCPA with a scripted phone, and the
+report. The 20 checks here are about the product: session start, Show and HOME, touch, a voice
+stream beside media, the camera window, a phone that leaves, an adapter that is pulled, a dead
+decoder, a late key frame and a clean stop.
+
+Give the guest 2 GB of memory, and check that the factory HOME screen is in front before the
+first run. On a busy computer the timing checks can fail; repeat them before you suspect the
+frontend.
+
+It needs the DevKit revision in [devkit.json](../devkit.json) or a later one. **The DevKit is not
+public yet**, so you need access to it. The project's own results are in
 [Compatibility](COMPATIBILITY.md#test-results-for-this-preview).
 
 ## On hardware

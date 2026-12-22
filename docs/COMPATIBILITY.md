@@ -33,10 +33,10 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 
 | Check | Result |
 |---|---|
-| Host tests | 29 passed, 0 failed, 0 skipped |
+| Host tests | 30 passed, 0 failed, 0 skipped |
 | Build with the DevKit compiler | No warnings |
 | ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
-| Emulator, CarPlay suite | **Not run yet on this source.** The same code with the cluster feature passed all 19 checks |
+| Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
 | Real adapter, real phone, car | Not run with this source |
 
 ## Known limits
