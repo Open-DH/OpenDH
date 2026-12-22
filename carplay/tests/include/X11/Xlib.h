@@ -11,6 +11,8 @@ typedef int Status;
 typedef struct test_display Display;
 typedef struct test_visual Visual;
 typedef union { int type; long pad[24]; } XEvent;
+typedef struct { int type; } XErrorEvent;
+typedef int (*XErrorHandler)(Display *, XErrorEvent *);
 typedef struct { int x, y, width, height, map_state; } XWindowAttributes;
 typedef struct {
     unsigned long background_pixel;
@@ -24,8 +26,14 @@ typedef struct {
 #define InputOutput 1
 #define Always 2
 #define IsViewable 2
+#define None 0L
 #define NoSymbol 0L
+#define KeyPress 2
+#define ButtonPress 4
+#define ButtonRelease 5
 #define KeyPressMask (1L << 0)
+#define ButtonPressMask (1L << 2)
+#define ButtonReleaseMask (1L << 3)
 #define ExposureMask (1L << 15)
 #define StructureNotifyMask (1L << 17)
 #define CWBackPixel (1L << 1)
@@ -57,6 +65,7 @@ Status XQueryTree(Display *d, Window w, Window *root, Window *parent, Window **k
 Bool XTranslateCoordinates(Display *d, Window from, Window to, int x, int y, int *dx, int *dy, Window *child);
 int XPending(Display *d);
 int XNextEvent(Display *d, XEvent *ev);
+XErrorHandler XSetErrorHandler(XErrorHandler h);
 int XFlush(Display *d);
 int XSync(Display *d, Bool discard);
 int XFree(void *p);

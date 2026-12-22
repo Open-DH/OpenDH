@@ -22,7 +22,7 @@ interfaces stay in their own small files: `mic_mix.c`, `mic_clock.c`, `audio_rou
 `voice_out.c`, `video.c`.
 
 **The factory software wins.** The reverse camera, a factory source selection and HOME
-always take precedence over CarPlay. Do not add code that fights them or retries forever.
+always take precedence over CarPlay and the screensavers. Do not add code that fights them or retries forever.
 
 **Never commit** firmware, extracted factory files, vendor headers, binaries, captures from
 a car or phone, serial numbers, VINs, phone names, addresses, keys or logs with any of
