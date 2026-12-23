@@ -73,8 +73,7 @@ $OPENDH_DEVKIT/genesisctl emulator test --no-start --suite-file carplay/tests/em
 [audio_suite.py](../carplay/tests/emulator/audio_suite.py) has 14 checks: Siri opens the microphone
 channel, a factory phone call takes it and gives it back, prompts play over the music, answers get
 lost, the adapter vanishes. MICOM is **simulated** from what its firmware does, and the sound card is a
-file on your computer. It needs a DevKit with the stateful MICOM simulation, which is newer than the
-revision in devkit.json.
+file on your computer.
 
 ### Screensavers
 

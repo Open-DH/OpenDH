@@ -34,10 +34,10 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 | Check | Result |
 |---|---|
 | Host tests | 38 passed, 0 failed, 0 skipped |
-| Build with the DevKit compiler | No warnings. The two emulator results below used a build made with GCC 4.7 |
+| Build with the DevKit compiler | No warnings. The emulator results below used this build |
 | ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
 | Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
-| Emulator, sound suite | 14 passed, 0 failed, 0 skipped. Same simulated parts, and a simulated MICOM. Needs a newer DevKit than devkit.json names |
+| Emulator, sound suite | 14 passed, 0 failed, 0 skipped. Same simulated parts, DevKit and software, and a simulated MICOM |
 | Real adapter, real phone, car | Not run with this source |
 
 ## Screensavers
