@@ -98,8 +98,9 @@ only: nothing on it is executed and nothing is written to it.
    next start, before anything is mounted.
 
 Progress, result and a plain sentence for each failure go to `update-status.json`, for a
-screen that shows them. **That screen does not exist yet.** An update cut off by a restart
-gets its result at the next start: installed, or "The update was interrupted".
+screen that shows them. The [on-device applet](applet/README.md) is source for that
+screen; it is not installed or tested on a car. An update cut off by a restart gets its
+result at the next start: installed, or "The update was interrupted".
 
 An older version is refused unless asked for, and never below the oldest one that the
 installed version says it can go back to.
@@ -127,7 +128,7 @@ mounted screen also stays. That is an open item.
 
 Everything below is **simulated**. No car was involved.
 
-**Unit tests** (in `tests/`): 140 pass on Python 3 and on the head unit's
+**Unit tests** (in `tests/`): 141 pass on Python 3 and on the head unit's
 Python 2.6. They stop the installer at every named
 step of an install and an upgrade and compare the whole tree afterwards.
 
@@ -154,6 +155,11 @@ sticks, clean copies of the disk), and that part belongs in the DevKit, next to 
 emulator. The scenarios can then live here and run through the DevKit, as the CarPlay ones
 do.
 
+**Applet:** the pure C core passes 215 host checks and its lifecycle/input conformance
+passes in the offline runtime (18/18, Xlib/Xft fallback). Those runs used a test-double
+`gdh`; the applet has not run in QEMU, with real `gdh`, with GLES, or on a car. The
+automatic park interlock is not implemented.
+
 A simulated power cut loses what the kernel had not written yet. It says nothing about the
 cache inside the car's storage, a half-written sector or a sagging supply.
 
@@ -170,13 +176,14 @@ In this order. None has been done.
 | 5 | Do the factory `su` and Python 2.6 behave as in the emulator? | One `su` fault was found only there |
 | 6 | How long do an install and a health check take on the Atom? | Time limits that are too short would undo good updates |
 | 7 | Do the factory screens look right with a changed one, on the real graphics chip? | A running program is not yet a usable screen |
+| 8 | Does the installer applet work with real `gdh`, the on-unit display/input and the real media mount? | The applet is source only; QEMU and car are UNRUN |
 
 ## Not solved
 
 - **First installation.** The root part and the start-up entry must be there first. How
   they get there is not part of this folder. There is no removal for them either.
-- **No screen** to start an update and show its progress.
-- **No release key**, and no decision on who keeps it and how.
+- **No release key yet.** The project has a policy for one offline release key and local
+  trust anchors, but no production key or release signature exists in this repository.
 - **Health checks are only as good as each package's own.** CarPlay does not have one yet.
 - **No profile is proven** on a car.
 

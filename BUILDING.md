@@ -56,6 +56,11 @@ need a newer glibc than the head unit has.
 They need `libX11`, `libEGL`, `libGLESv2` and glibc. `make carplay` and `make screensavers` build
 one of the two.
 
+`make installer-applet OPENDH_DEVKIT=/path/to/DevKit` builds `build/installer`,
+the [on-device update applet](installer/applet/README.md). It also needs the
+X11/Xft/fontconfig/freetype, EGL and OpenGL ES 2.0 headers and libraries. Its pure
+C host tests run with `make installer-applet-test` and need no target compiler.
+
 `make cluster-shim` builds the optional [library for the factory navigation](cluster/README.md#how-the-shim-is-loaded)
 in `build/cluster/`. `make` alone does not.
 

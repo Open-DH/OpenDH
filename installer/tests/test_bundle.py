@@ -47,6 +47,15 @@ class TestBundle(RootCase):
             self.assertIn("reserved for the factory", check_dst("/home/meego/" + name))
         self.assertIsNone(check_dst("/home/meego/app/startup.sh"))
 
+    def test_first_install_core_is_reserved_but_apps_are_not(self):
+        from gdh.policy import check_dst
+        for path in ("/home/meego/opendh", "/home/meego/opendh/gdh",
+                     "/home/meego/opendh/gdh/bin/gdh", "/home/meego/opendh/stage",
+                     "/home/meego/opendh/stage/bundle-0.gdhb"):
+            self.assertIn("first-install bootstrap", check_dst(path))
+        self.assertIsNone(check_dst("/home/meego/opendh/apps/installer/installer"))
+        self.assertIsNone(check_dst("/home/meego/opendh/apps/installer/app.manifest"))
+
     def test_gnu_tar_can_list_it(self):
         import subprocess
         out = subprocess.Popen(["tar", "tf", self.bundle()], stdout=subprocess.PIPE).communicate()[0]

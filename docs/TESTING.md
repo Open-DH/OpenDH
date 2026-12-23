@@ -22,6 +22,9 @@ python3 carplay/tests/run.py --build out    # keep programs and output
 The [installer](../installer/README.md) has its own unit tests, `make installer-test`, which
 `make host-test` runs too.
 
+The [installer applet](../installer/applet/README.md) has separate pure C core tests:
+`make installer-applet-test` (a host C compiler only; no target headers).
+
 The other tests need a C compiler and Python 3.8, no root and no hardware, and take one to two
 minutes. Each test compiles the real source files. Small stand-in headers replace ALSA,
 Xlib, libusb, EGL and OpenGL ES ([why](../carplay/tests/include/README.md)). The result line counts passed,
