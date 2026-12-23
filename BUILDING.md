@@ -8,6 +8,10 @@ One Makefile, three levels. Each needs more than the one before.
 | Head-unit programs | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux |
 | Emulator | [Testing](docs/TESTING.md#emulator) | The above, plus the DevKit emulator and your own firmware files |
 
+On Windows use WSL 2, and on a Mac a Linux virtual machine. The DevKit's
+[getting started guide](https://github.com/Open-DH/DevKit/blob/main/docs/getting-started.md) has the
+set-up for each system, package names included.
+
 `make doctor` says what is missing for each level, and `make help` lists the targets. No
 root access is needed. Everything is written to `build/`, or to `BUILD=DIR`.
 
