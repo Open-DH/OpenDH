@@ -6,7 +6,8 @@ on the unit's own Python 2.6 and on Python 3.
 
 > **Tested only on fake folders and in an emulator. It has never run on a car.** There is
 > no supported way to put it on one: this folder holds no first-install method, no signing
-> key, no package and no USB image.
+> key, no package and no USB image. The applet in [`applet/`](applet/README.md) is source
+> for an already-provisioned unit, not a first-install path.
 
 - [Design](DESIGN.md): how installing, updating and rolling back work, what was tested,
   which checks on hardware remain, and what is still open.
@@ -20,6 +21,7 @@ on the unit's own Python 2.6 and on Python 3.
 | `bin/gdh` | Entry point |
 | `target/boot_glue.sh` | What happens at every start, in order |
 | `target/boot_guard.sh`, `target/verify_pins.py` | The root part: check signatures, then mount changed screens |
+| `applet/` | On-device update applet: scan, read-only check, confirmation, `gdh update`; see [its README](applet/README.md) |
 | `host/` | Computer side: make a key, build a package, copy one with commands you supply |
 | `examples/hello/` | The smallest package |
 | `tests/` | Unit tests, on a temporary folder that stands for the unit |
@@ -32,6 +34,15 @@ make installer-test                      # or: python3 installer/tests/run_all.p
 
 They need Python 3 and `sh`, no root, no hardware and no other package, and take about 20
 seconds.
+
+The applet's pure C core has its own host test (a C compiler; no target headers):
+
+```sh
+make -C installer/applet test            # or: make installer-applet-test
+```
+
+Building the applet for the head unit and running it in the offline runtime are developer
+steps; see [applet/README.md](applet/README.md).
 
 ## Try it on a folder
 

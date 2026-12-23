@@ -183,7 +183,7 @@ def key_id(pub):
 
 
 # ---------------------------------------------------------------- boot guard CLI
-# This file is installed root-owned (for example /etc/gdh/verify_pins.py).  It must
+# This file is installed root-owned (for example /rw_data/opendh/verify_pins.py).  It must
 # not import the installer or anything under /home/meego: the boot guard runs it as
 # root, so its trust path must be root-controlled.
 import json

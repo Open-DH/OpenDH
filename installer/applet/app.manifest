@@ -1,0 +1,19 @@
+# Installer - OpenDH app manifest v2.
+# Install as /home/meego/opendh/apps/installer/app.manifest beside the binary.
+# An applet host or registry can list it from its applet directory.
+# Data-only USB update UI for an already-provisioned unit; not a first-install path.
+manifest=2
+kit=0.2
+id=installer
+name=Installer
+sub=Signed USB update
+icon=grid
+order=60
+exec=/home/meego/opendh/apps/installer/installer
+args=
+input=keys
+optional=1
+home=0
+video=0
+leaves=back
+conformance=installer
