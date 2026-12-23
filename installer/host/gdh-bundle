@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+"""Build and sign a gdh-bundle/1 file.
+
+    gdh-bundle build SPEC_DIR --key KEYFILE --out FILE.gdhb [--created ISO8601]
+
+SPEC_DIR holds bundle.in.json and payload/.  Hashes and sizes are computed, profiles
+are embedded, SHA256SUMS is signed with the Ed25519 key (hex seed file).  Uses the
+`cryptography` package for signing when importable, else gdh/ed25519.py.
+"""
+import optparse
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from gdh import ed25519  # noqa: E402
+from gdh.bundle import build_bundle, open_bundle, load_trusted  # noqa: E402
+from gdh.errors import GdhError  # noqa: E402
+
+
+def make_signer(keyfile):
+    with open(keyfile) as f:
+        seed = ed25519.unhexlify(f.read().split()[0])
+    if len(seed) != 32:
+        raise SystemExit("key file must hold a 32-byte hex seed")
+    pub = ed25519.public_key(seed)
+    kid = ed25519.key_id(pub)
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        sk = Ed25519PrivateKey.from_private_bytes(seed)
+
+        def sign(msg):
+            return kid, sk.sign(msg)
+    except ImportError:
+        def sign(msg):
+            return kid, ed25519.sign(seed, msg, pub)
+    return sign
+
+
+def main(argv):
+    p = optparse.OptionParser(usage=__doc__)
+    p.add_option("--key")
+    p.add_option("--out")
+    p.add_option("--created")
+    opts, args = p.parse_args(argv[1:])
+    if len(args) != 2 or args[0] != "build" or not opts.key or not opts.out:
+        p.print_help()
+        return 2
+    try:
+        m = build_bundle(args[1], make_signer(opts.key), opts.out, created=opts.created)
+    except GdhError as e:
+        sys.stderr.write("gdh-bundle: %s\n" % e)
+        return e.code
+    print("built %s: %s %s, %d component(s)" % (opts.out, m["id"], m["version"], len(m["components"])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

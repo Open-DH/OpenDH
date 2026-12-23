@@ -35,6 +35,13 @@ That project's firmware files and tools are not included here.
 The GPL project of tslany on the same subject was studied before `carplay/src/cluster_nav.c` was written.
 No code from it is included.
 
+## Ed25519 sample code
+
+`installer/gdh/ed25519.py` is adapted from the Python sample code in
+[RFC 8032](https://www.rfc-editor.org/rfc/rfc8032), section 6. Copyright (c) 2017 IETF Trust and the
+persons identified as authors of the code, Revised BSD License (BSD-3-Clause). The full license text is
+at the top of that file.
+
 ## Interface information
 
 Device names, message numbers and D-Bus names of the head unit's own software appear where the

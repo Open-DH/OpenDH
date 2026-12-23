@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+"""Laptop-guided transport: copy the installer + a bundle to the unit and run `gdh`.
+
+    gdh-push --config FILE [--trust-key FILE] [--dry-run] [--yes] BUNDLE [check|install|verify]
+
+No address, credential or access recipe is built in.  The config file (INI) names the
+commands YOU use to reach your unit; placeholders are shell-quoted and substituted:
+
+    [transport]
+    kind = command            # or: local   (tests: runs gdh from a local directory)
+    host = <whatever your copy/run commands need>
+    remote_dir = /home/meego/gdh-push
+    copy = scp {src} {host}:{dst}
+    run  = ssh {host} {cmd}
+    # local transport only:
+    # local_dir = /tmp/gdh-push
+    # root = /tmp/fake-root
+
+Placeholders: {src} {dst} {host} {cmd} {remote_dir}. The default action is `check`
+(it stages files but does not install a component). Pin a public key obtained through
+a trusted channel with --trust-key.  `install` needs --yes and is passed through as `gdh install --yes`.
+"""
+import io
+import optparse
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+try:
+    import configparser
+except ImportError:  # pragma: no cover
+    import ConfigParser as configparser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+INSTALLER = os.path.dirname(HERE)
+
+
+def installer_tar(path, trust_key=None):
+    """tar of gdh/ bin/ trusted_keys/ (no tests, no host tools, no private keys)."""
+    def flt(ti):
+        if "__pycache__" in ti.name or ti.name.endswith((".pyc", ".key")):
+            return None
+        ti.uid = ti.gid = 0
+        ti.uname = ti.gname = ""
+        ti.mtime = 0
+        return ti
+    with tarfile.open(path, "w", format=tarfile.USTAR_FORMAT) as t:
+        for d in ("gdh", "bin"):
+            t.add(os.path.join(INSTALLER, d), arcname="installer/" + d, filter=flt)
+        if trust_key is None:
+            t.add(os.path.join(INSTALLER, "trusted_keys"), arcname="installer/trusted_keys", filter=flt)
+        else:
+            entry = tarfile.TarInfo("installer/trusted_keys/staged.pub")
+            entry.mode = 0o644
+            entry.size = len(trust_key)
+            t.addfile(entry, io.BytesIO(trust_key))
+
+
+def fmt(template, **kw):
+    q = dict((k, shlex.quote(str(v))) for k, v in kw.items())
+    return shlex.split(template.format(**q))
+
+
+def run(argv, dry):
+    print("+ " + " ".join(shlex.quote(a) for a in argv))
+    if dry:
+        return 0
+    return subprocess.call(argv)
+
+
+def main(argv):
+    p = optparse.OptionParser(usage=__doc__)
+    p.add_option("--config")
+    p.add_option("--trust-key", help="trusted Ed25519 public key file (64 hex digits)")
+    p.add_option("--dry-run", action="store_true", default=False)
+    p.add_option("--yes", action="store_true", default=False)
+    opts, args = p.parse_args(argv[1:])
+    if not opts.config or not args:
+        p.print_help()
+        return 2
+    bundle = args[0]
+    action = args[1] if len(args) > 1 else "check"
+    if action not in ("check", "install", "verify") or not os.path.isfile(bundle):
+        sys.stderr.write("usage error: action must be check|install|verify and BUNDLE must exist\n")
+        return 2
+    if action == "install" and not opts.yes:
+        sys.stderr.write("refusing: `install` needs --yes (vehicle parked, you are present)\n")
+        return 2
+    cp = configparser.RawConfigParser()
+    cp.read(opts.config)
+    cfg = dict(cp.items("transport"))
+    kind = cfg.get("kind", "command")
+    rdir = cfg.get("remote_dir", "/home/meego/gdh-push")
+    host = cfg.get("host", "")
+    trust_key = None
+    if opts.trust_key:
+        with open(opts.trust_key, "rb") as keyfile:
+            trust_key = keyfile.read(1024).strip().lower() + b"\n"
+        if not re.fullmatch(b"[0-9a-f]{64}\n", trust_key):
+            sys.stderr.write("trust key must contain exactly 64 hex digits\n")
+            return 2
+    bname = os.path.basename(bundle)
+    gdh_args = {"check": ["check"], "verify": ["verify"], "install": ["install", "--yes"]}[action]
+    with tempfile.TemporaryDirectory(prefix="gdh-push-") as tmpdir:
+        tmp = os.path.join(tmpdir, "installer.tar")
+        installer_tar(tmp, trust_key)
+        if kind == "local":
+            ldir = cfg["local_dir"]
+            if not opts.dry_run:
+                if not os.path.isdir(ldir):
+                    os.makedirs(ldir)
+                shutil.copy(tmp, os.path.join(ldir, "gdh-installer.tar"))
+                shutil.copy(bundle, os.path.join(ldir, bname))
+                with tarfile.open(os.path.join(ldir, "gdh-installer.tar")) as t:
+                    t.extractall(ldir)
+            pre = [sys.executable, os.path.join(ldir, "installer", "bin", "gdh")]
+            if cfg.get("root"):
+                pre += ["--root", cfg["root"]]
+            if cfg.get("keys"):
+                pre += ["--keys", cfg["keys"]]
+            return run(pre + gdh_args + [os.path.join(ldir, bname)], opts.dry_run)
+        # Stage into a fresh session directory so interrupted copies and old keys
+        # cannot be mistaken for this confirmed upload.
+        rdir = rdir.rstrip("/") + "/" + os.path.basename(tmpdir)
+        mkdir = "umask 077 && mkdir -p %s" % shlex.quote(rdir)
+        if run(fmt(cfg["run"], cmd=mkdir, host=host, remote_dir=rdir), opts.dry_run):
+            return 1
+        for src, dst in ((tmp, rdir + "/gdh-installer.tar"), (bundle, rdir + "/bundle.gdhb")):
+            if run(fmt(cfg["copy"], src=src, dst=dst, host=host, remote_dir=rdir), opts.dry_run):
+                return 1
+        steps = ["cd %s && tar xf gdh-installer.tar" % shlex.quote(rdir),
+                 "cd %s && python2.6 installer/bin/gdh %s bundle.gdhb" % (
+                     shlex.quote(rdir), " ".join(gdh_args))]
+        for cmd in steps:
+            rc = run(fmt(cfg["run"], cmd=cmd, host=host, remote_dir=rdir), opts.dry_run)
+            if rc:
+                return rc
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

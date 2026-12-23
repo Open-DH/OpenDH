@@ -77,8 +77,8 @@ nothing checks the region for you.
 
 - **Frozen turn guidance** on a long straight road can stay on the cluster for
   [up to 20 minutes](../cluster/README.md#when-the-arrow-goes-away).
-
-- **Not an installer.** Starting at boot, the Home icon and recovery are separate and not here.
+- **No way to install it.** The [installer](../installer/README.md) is here for design review
+  only. First installation, starting at boot and the Home icon are not here.
 - **Bluetooth and factory calls** at the same time as CarPlay voice: untested and
   unsupported ([details](AUDIO.md#bluetooth-factory-calls-and-who-owns-the-microphone)).
 - **Loud speech clips** in the converter, before our code.

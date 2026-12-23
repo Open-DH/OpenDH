@@ -1,0 +1,19 @@
+{
+ "id": "hello",
+ "version": "0.1.0",
+ "profiles": [
+  {"from_file": "profile.example.json", "vehicle_proven": false}
+ ],
+ "components": [
+  {
+   "id": "hello",
+   "version": "0.1.0",
+   "deps": {"exact": [], "behaviour": ["/etc/version.txt"]},
+   "files": [
+    {"src": "payload/hello.txt", "dst": "/home/meego/gdh-hello/hello.txt", "mode": "0644",
+     "expect_old": ["absent"]}
+   ],
+   "flags": []
+  }
+ ]
+}

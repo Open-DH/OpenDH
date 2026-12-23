@@ -21,12 +21,15 @@ USB reader or the UI loop. A bug fix comes with a test that fails without it. Ve
 interfaces stay in their own small files: `mic_mix.c`, `mic_clock.c`, `audio_route.c`,
 `voice_out.c`, `video.c`.
 
+The installer is standard-library Python that must run on 2.6 (the head unit) and 3.
+
 **The factory software wins.** The reverse camera, a factory source selection and HOME
 always take precedence over CarPlay and the screensavers. Do not add code that fights them or retries forever.
 
 **Never commit** firmware, extracted factory files, vendor headers, binaries, captures from
 a car or phone, serial numbers, VINs, phone names, addresses, keys or logs with any of
-these. If a test needs data, generate it.
+these. If a test needs data, generate it. The one exception is the installer's test key, which
+is public on purpose and refused on a real unit.
 
 **Working on a car** is outside this repository. Nothing here is an instruction to change a
 vehicle.

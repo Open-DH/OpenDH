@@ -19,7 +19,10 @@ python3 carplay/tests/run.py -k mic         # names that contain "mic"
 python3 carplay/tests/run.py --build out    # keep programs and output
 ```
 
-They need a C compiler and Python 3.8, no root and no hardware, and take one to two
+The [installer](../installer/README.md) has its own unit tests, `make installer-test`, which
+`make host-test` runs too.
+
+The other tests need a C compiler and Python 3.8, no root and no hardware, and take one to two
 minutes. Each test compiles the real source files. Small stand-in headers replace ALSA,
 Xlib, libusb, EGL and OpenGL ES ([why](../carplay/tests/include/README.md)). The result line counts passed,
 failed and skipped tests separately. A skipped test gives its reason and is not a pass.

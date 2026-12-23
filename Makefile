@@ -35,13 +35,14 @@ SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-s
 SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
 SS_PROFILES := river aurora topo space
 
-.PHONY: all carplay screensavers cluster-shim help doctor host-test emulator-test emulator-test-screensavers docs-check check-abi clean
+.PHONY: all carplay screensavers cluster-shim help doctor host-test installer-test emulator-test emulator-test-screensavers docs-check check-abi clean
 all: carplay screensavers
 carplay: $(APP)
 screensavers: $(SAVERS)
 
 help:
 	@echo "make host-test                      unit tests on this computer"
+	@echo "make installer-test                 only the installer's unit tests"
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
 	@echo "make            OPENDH_DEVKIT=DIR   build everything for the head unit into $(BUILD)/"
 	@echo "make carplay | screensavers         build one of the two"
@@ -54,8 +55,11 @@ help:
 doctor:
 	@OPENDH_CC='$(OPENDH_CC)' OPENDH_DEVKIT='$(OPENDH_DEVKIT)' $(PYTHON) tools/doctor.py
 
-host-test:
+host-test: installer-test
 	$(PYTHON) carplay/tests/run.py
+
+installer-test:
+	$(PYTHON) installer/tests/run_all.py
 
 # Stops before the first compile when there is no usable target compiler.
 $(BUILD)/toolchain.ok:

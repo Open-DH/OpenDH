@@ -1,0 +1,10 @@
+{
+ "id": "example_unit",
+ "label": "Invented unit, matches no car",
+ "region": "XX",
+ "software": "EXAMPLE",
+ "kernel_release": "0.0.0-example",
+ "fingerprints": {
+  "/etc/version.txt": "0000000000000000000000000000000000000000000000000000000000000000"
+ }
+}

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+"""Generate an Ed25519 signing key pair for bundle signing.
+
+    gdh-keygen PREFIX        writes PREFIX.key (private seed, hex, mode 0600) and
+                             PREFIX.pub (public key, hex).  Refuses to overwrite.
+
+Keep the private key offline.  Put only the .pub file in installer/trusted_keys/.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from gdh import ed25519  # noqa: E402
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1].startswith("-"):
+        sys.stderr.write(__doc__)
+        return 2
+    prefix = argv[1]
+    kp, pp = prefix + ".key", prefix + ".pub"
+    for p in (kp, pp):
+        if os.path.lexists(p):
+            sys.stderr.write("refusing to overwrite %s\n" % p)
+            return 2
+    seed = os.urandom(32)
+    pub = ed25519.public_key(seed)
+    fd = os.open(kp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(ed25519.hexlify(seed) + "\n")
+    fd = os.open(pp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    with os.fdopen(fd, "w") as f:
+        f.write(ed25519.hexlify(pub) + "\n")
+    print("private key: %s (mode 0600, keep offline)" % kp)
+    print("public key:  %s  key_id %s" % (pp, ed25519.key_id(pub)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
