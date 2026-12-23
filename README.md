@@ -80,3 +80,5 @@ distribute it, the MPL files stay under the MPL, and you offer their source with
 
 OpenDH is an independent project. Hyundai, Genesis, Apple, CarPlay, iPhone, Siri and
 CarlinKit are names of their owners, who do not endorse or support it.
+
+Created and maintained by [Adnan Oudeh](https://github.com/add99o).
