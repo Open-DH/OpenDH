@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fake_x.h"
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,7 +17,28 @@ static Window next_id = 100;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int server;
 
+/* A request about a window that is gone answers BadWindow. Like Xlib, the default handler
+ * ends the program. */
+static int default_error(Display *d, XErrorEvent *e)
+{ (void)d; printf("X Error of failed request: %d (request %d)\n", e->error_code, e->request_code); fflush(stdout); exit(1); }
+static XErrorHandler handler = default_error;
+XErrorHandler XSetErrorHandler(XErrorHandler h) { XErrorHandler old = handler; handler = h ? h : default_error; return old; }
+static void bad_window(Display *d, Window w, int request)
+{ XErrorEvent e; memset(&e, 0, sizeof(e)); e.display = d; e.resourceid = w; e.error_code = 3; e.request_code = (unsigned char)request; handler(d, &e); }
+static Window closing;
+static int answers_left;
+
 static int find(Window w) { int i; for (i = 0; i < count; i++) if (stack[i].id == w) return i; return -1; }
+static void raise_top(int i);
+/* find() for a read-only request: counts down to the close asked for by fake_x_close_after(). */
+static int ask(Window w)
+{
+    int i = find(w);
+    if (i >= 0 && w == closing && answers_left-- <= 0) { raise_top(i); count--; closing = 0; i = -1; }
+    return i;
+}
+void fake_x_close_after(Window w, int requests)
+{ pthread_mutex_lock(&mu); closing = w; answers_left = requests; pthread_mutex_unlock(&mu); }
 static void raise_top(int i) { win t = stack[i]; memmove(&stack[i], &stack[i + 1], (count - i - 1) * sizeof(win)); stack[count - 1] = t; }
 
 Display *XOpenDisplay(const char *n) { (void)n; return (Display *)&server; }
@@ -42,7 +64,7 @@ Window XCreateSimpleWindow(Display *d, Window p, int x, int y, unsigned w, unsig
 int XStoreName(Display *d, Window w, const char *n)
 { int i; (void)d; pthread_mutex_lock(&mu); i = find(w); if (i >= 0) { strncpy(stack[i].name, n, 63); } pthread_mutex_unlock(&mu); return 1; }
 Status XFetchName(Display *d, Window w, char **n)
-{ int i; (void)d; *n = NULL; pthread_mutex_lock(&mu); i = find(w); if (i >= 0 && stack[i].name[0]) *n = strdup(stack[i].name); pthread_mutex_unlock(&mu); return *n != NULL; }
+{ int i; (void)d; *n = NULL; pthread_mutex_lock(&mu); i = ask(w); if (i >= 0 && stack[i].name[0]) *n = strdup(stack[i].name); pthread_mutex_unlock(&mu); if (i < 0) bad_window(d, w, 20); return *n != NULL; }
 static int set(Window w, int mapped, int up)
 { int i; pthread_mutex_lock(&mu); i = find(w); if (i >= 0) { stack[i].mapped = mapped; if (up) raise_top(i); } pthread_mutex_unlock(&mu); return 1; }
 int XMapWindow(Display *d, Window w) { (void)d; return set(w, 1, 0); }
@@ -55,10 +77,11 @@ int XDestroyWindow(Display *d, Window w)
 Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *a)
 {
     int i; (void)d;
-    pthread_mutex_lock(&mu); i = find(w);
+    pthread_mutex_lock(&mu); i = ask(w);
     if (i >= 0) { a->x = stack[i].x; a->y = stack[i].y; a->width = stack[i].w; a->height = stack[i].h;
                   a->map_state = stack[i].mapped ? IsViewable : 0; }
     pthread_mutex_unlock(&mu);
+    if (i < 0) bad_window(d, w, 3);
     return i >= 0;
 }
 Status XQueryTree(Display *d, Window w, Window *r, Window *p, Window **k, unsigned *n)

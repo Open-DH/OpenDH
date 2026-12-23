@@ -36,6 +36,7 @@ numbers and the adapter's firmware line. The program does not log sound or pictu
 |---|---|---|---|
 | Last picture stays after the phone left | `[session] PHONE UNPLUGGED` without `session gone and no video` | The 5 s rule did not act | `-k foreground` |
 | Show jumps back to the factory screen | `decoder died while shown` | The decoder ended, or its first key frame took over 3 s | `-k foreground` |
+| CarPlay ends without a line in its log | `X Error of failed request` on stderr | A version without the X error handler met a window that closed during a check. This version logs `[x11] window closed while being inspected` and continues | `-k foreground` |
 | Black or frozen picture | `[ui] pipeline restarted` missing after mapping | The overlay was placed for the parked window | Hardware only |
 | Never connects | `[main] CPC200 FOUND` missing | Adapter not seen, or no permission for the USB device | `-k USB` |
 | Reconnects again and again | `session ended (rc=`, then `reconnecting in` | USB errors; compare the result code with `cpc200_usb.h` | `-k handshake` |

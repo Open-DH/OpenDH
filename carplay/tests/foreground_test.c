@@ -79,6 +79,50 @@ static void in_front(void)
     assert(!g_ui_hidden && g_win_mapped && !g_want_visible);
 }
 
+static int fatal_x_errors;
+static int note_fatal(Display *d, XErrorEvent *e) { (void)d; (void)e; ++fatal_x_errors; return 0; }
+static int is_fatal(int code, int request, Window w)
+{
+    XErrorEvent e;
+    memset(&e, 0, sizeof(e));
+    e.resourceid = w; e.error_code = (unsigned char)code; e.request_code = (unsigned char)request;
+    fatal_x_errors = 0; on_x_error(g_dpy, &e);
+    return fatal_x_errors;
+}
+
+/* A factory window may close between any two requests of one check. */
+static void closing_window_cases(void)
+{
+    unsigned long before = g_x_gone;
+    Window camera = make_window("AppCamera", 1280, 720);
+    int answers;
+    in_front();
+    for (answers = 0; answers < 2; answers++) {
+        /* 0: gone before its attributes are read. 1: gone before its name is read. */
+        fake_x_close_after(make_window("AppPopup", 300, 200), answers);
+        XMapRaised(g_dpy, camera);
+        assert(ui_camera_active());
+        XUnmapWindow(g_dpy, camera);
+        fake_x_close_after(make_window("AppPopup", 300, 200), answers);
+        assert(!ui_camera_active());
+    }
+    assert(g_x_gone == before + 4);
+    fake_x_close_after(make_window("AppPopup", 1280, 720), 0);
+    XMapRaised(g_dpy, g_win);
+    assert(ui_topmost_at(640, 360) == g_win && g_x_gone == before + 5);
+    XDestroyWindow(g_dpy, camera);
+
+    /* Everything else still ends the program: our own window, a request that changes
+     * something, another kind of error. */
+    { XErrorHandler keep = g_x_default_handler;
+      Window other = g_win + 1000;
+      g_x_default_handler = note_fatal;
+      assert(!is_fatal(3, 3, other) && !is_fatal(9, 14, other) && !is_fatal(3, 20, other));
+      assert(is_fatal(3, 3, g_win) && is_fatal(3, 8, other) && is_fatal(8, 3, other) && is_fatal(11, 53, other));
+      g_x_default_handler = keep; }
+    puts("PASS a window that closes during a check is skipped; other X errors stay fatal");
+}
+
 static void session_end_cases(void)
 {
     cpc_event_t ev;
@@ -142,6 +186,7 @@ int main(void)
     Window climate, osd;
     assert(XInitThreads());
     g_dpy = XOpenDisplay(NULL); assert(g_dpy);
+    g_x_default_handler = XSetErrorHandler(on_x_error);
     opt_native_source = 1; g_source.selected = g_route_held = 1;
     g_win = make_window("GenesisCarPlay", 1280, 720);
     osd = make_window("VolumeOSD", 1280, 80);
@@ -191,6 +236,7 @@ int main(void)
     ui_tick(); assert(!g_want_visible && paused);
     video_ready = 1; paused = 0; frames = 100;
     session_end_cases();
+    closing_window_cases();
     XCloseDisplay(g_dpy);
     puts("PASS foreground, status, readiness and deadline rules");
     return 0;

@@ -29,7 +29,7 @@ failed and skipped tests separately. A skipped test gives its reason and is not 
 | Playback | `-k audio` | Known samples from an adapter packet to the ALSA write, conversion, prompts mixed over music, underrun, stuck device |
 | Microphone | `-k mic` | Known samples from a timed fake capture device to the USB packet, wrong right channel, overruns, slow USB, gain, clock, gate, close hold, faults, factory calls and prompts on the same voice path |
 | Siri and call rules | `-k events` | Order of requests for each start, stop, overlap, unplug; settings file |
-| Foreground | `-k foreground` | Phone gone with the adapter attached, adapter removed, late key frame, dead decoder, HOME, camera, full-screen factory window |
+| Foreground | `-k foreground` | Phone gone with the adapter attached, adapter removed, late key frame, dead decoder, HOME, camera, full-screen factory window, a window that closes during a check |
 | Source ownership | `-k takeover` | User selection, factory takeover, races, no fighting |
 | Input | `-k input` | Touch reader, key grab and return, release, loan to another app |
 | Screensavers | `-k screensavers` | Every way each program ends, its exit code, what it asks of CarPlay, refusal under the camera, settings and input files |

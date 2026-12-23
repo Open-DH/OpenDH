@@ -68,7 +68,6 @@ int clock_gettime(clockid_t id, struct timespec *ts)
 int XPending(Display *d) { (void)d; return nevents; }
 int XNextEvent(Display *d, XEvent *e)
 { (void)d; e->type = events[0]; memmove(events, events + 1, sizeof(events) - sizeof(events[0])); nevents--; return 0; }
-XErrorHandler XSetErrorHandler(XErrorHandler h) { (void)h; return NULL; }
 
 static void put(const char *path, const char *text, const char *mode)
 { FILE *f = fopen(path, mode); if (!f) { perror(path); _exit(98); } fputs(text, f); fclose(f); }

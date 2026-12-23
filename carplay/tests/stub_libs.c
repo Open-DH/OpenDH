@@ -49,6 +49,7 @@ NODEV(snd_pcm_hw_params_get_buffer_size, (const snd_pcm_hw_params_t *p, snd_pcm_
 #define X0(ret, name, args) W ret name args { return 0; }
 W Status XInitThreads(void) { return 1; }
 X0(Display *, XOpenDisplay, (const char *n))
+X0(XErrorHandler, XSetErrorHandler, (XErrorHandler h))
 X0(int, XCloseDisplay, (Display *d))
 X0(Window, XDefaultRootWindow, (Display *d))
 X0(Window, XCreateWindow, (Display *d, Window p, int x, int y, unsigned w, unsigned h, unsigned b, int z, unsigned k, Visual *v, unsigned long m, XSetWindowAttributes *a))

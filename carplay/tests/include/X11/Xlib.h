@@ -13,7 +13,10 @@ typedef int Status;
 typedef struct test_display Display;
 typedef struct test_visual Visual;
 typedef union { int type; long pad[24]; } XEvent;
-typedef struct { int type; } XErrorEvent;
+typedef struct {
+    int type; Display *display; XID resourceid; unsigned long serial;
+    unsigned char error_code, request_code, minor_code;
+} XErrorEvent;
 typedef int (*XErrorHandler)(Display *, XErrorEvent *);
 typedef struct { int x, y, width, height, map_state; } XWindowAttributes;
 typedef struct {

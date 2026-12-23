@@ -7,4 +7,6 @@
 #include <X11/Xlib.h>
 /* Create a window as a factory application would. */
 Window fake_x_window(const char *name, int w, int h, int mapped);
+/* The window closes as soon as `requests` more read-only requests about it were answered. */
+void fake_x_close_after(Window w, int requests);
 #endif

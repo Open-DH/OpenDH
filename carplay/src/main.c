@@ -324,6 +324,43 @@ static void   ui_tick(void);
 static void   ui_pump(void);
 static void   msleep_us(long us);
 
+/* The camera and foreground checks inspect every root child, several requests per
+ * window and tick. A factory window that closes in between makes the X server
+ * answer with an error, and Xlib's default handler then ends the program with
+ * exit(1), its message only on stderr. */
+#define XE_BAD_WINDOW    3
+#define XE_BAD_DRAWABLE  9
+#define XE_GET_ATTRS     3
+#define XE_GET_GEOMETRY 14
+#define XE_GET_PROPERTY 20
+
+/* Only a read-only question about somebody else's window that is gone. The caller
+ * gets a zero return and skips that window. */
+static int x_error_window_gone(int code, int request, unsigned long xid, unsigned long own)
+{
+    if (code != XE_BAD_WINDOW && code != XE_BAD_DRAWABLE) return 0;
+    if (request != XE_GET_ATTRS && request != XE_GET_GEOMETRY && request != XE_GET_PROPERTY) return 0;
+    return xid != 0 && xid != own;
+}
+
+static XErrorHandler g_x_default_handler;
+static volatile unsigned long g_x_gone;
+
+/* Runs inside Xlib: no X call here except the default handler, which does not return. */
+static int on_x_error(Display *dpy, XErrorEvent *e)
+{
+    int gone = x_error_window_gone(e->error_code, e->request_code, e->resourceid, g_win);
+    unsigned long n = gone ? __sync_add_and_fetch(&g_x_gone, 1) : 0;
+    if (!gone || n <= 20 || n % 1000 == 0)
+        fprintf(stdout, "[x11] %s: error=%d request=%d.%d window=0x%lx own=0x%lx serial=%lu count=%lu\n",
+                gone ? "window closed while being inspected - skipped" : "FATAL X error",
+                e->error_code, e->request_code, e->minor_code, e->resourceid,
+                (unsigned long)g_win, e->serial, n);
+    if (gone) return 0;
+    fflush(stdout);
+    return g_x_default_handler(dpy, e);
+}
+
 static void ui_hide(const char *why)
 {
     snprintf(g_display_yield_reason, sizeof(g_display_yield_reason), "%s", why);
@@ -1693,6 +1730,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "[main] XInitThreads failed - refusing unsafe X access\n");
         return 1;
     }
+    g_x_default_handler = XSetErrorHandler(on_x_error);
 
     parse_args(argc, argv);
     if (opt_mic) mic_car_optin_apply(MIC_CAR_OVERRIDE);
