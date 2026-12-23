@@ -158,7 +158,8 @@ do.
 **Applet:** the pure C core passes 215 host checks and its lifecycle/input conformance
 passes in the offline runtime (18/18, Xlib/Xft fallback). Those runs used a test-double
 `gdh`; the applet has not run in QEMU, with real `gdh`, with GLES, or on a car. The
-automatic park interlock is not implemented.
+automatic park interlock is not implemented; the owner accepted warning-only behaviour
+for the initial release (PARKED ONLY banner, safe default and two confirmations).
 
 A simulated power cut loses what the kernel had not written yet. It says nothing about the
 cache inside the car's storage, a half-written sector or a sagging supply.

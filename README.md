@@ -16,6 +16,8 @@ its [on-device applet](installer/applet/README.md) are here as source for design
 Neither has run on a car; the applet has host and offline-runtime checks only. There is no
 package, no release key and no supported way to put anything on a car from here. Read
 [Compatibility and limits](docs/COMPATIBILITY.md) before drawing conclusions about your car.
+This is a **source-first** release: the project is preparing source, tests and build
+instructions, not prebuilt consumer installation media.
 
 ## Start here
 

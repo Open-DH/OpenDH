@@ -18,8 +18,9 @@
  * (EGL/GLES2 on the car, Xlib+Xft fallback offline).
  *
  * There is no reliable parking signal for an unprivileged app; the app shows a
- * PARKED ONLY warning and requires two separate confirmations. An automatic park
- * interlock is a documented release gate (see README.md).
+ * PARKED ONLY warning and requires two separate confirmations. The owner accepted
+ * warning-only behaviour for the initial release; no automatic park interlock is
+ * implemented (see README.md).
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE

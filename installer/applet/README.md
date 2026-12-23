@@ -45,17 +45,18 @@ in this repository.
    (staged while a screen overlay was mounted); already up to date; or failed. **Scan
    again** and **Exit** follow.
 
-### Parked only — release gate
+### Parked only — warning-only behaviour
 
 There is **no reliable parking, gear or ignition signal** available to the applet. It
 shows a persistent **PARKED ONLY** banner, a large warning on the confirmation screen, a
 safe default and two separate confirmations, but it **cannot prevent an update from
 starting while the vehicle is moving**.
 
-> **Release gate:** an automatic park interlock (a verified parking/ignition signal that
-> disables update initiation while moving, or an equivalent owner-verified interlock) is
-> required before this applet is offered as an owner-facing update UI. It is not
-> implemented.
+> **Accepted behaviour:** the project owner has accepted **warning-only** behaviour for
+> this initial release. No automatic park interlock (a verified parking/ignition signal
+> that disables update initiation while moving) is implemented, and the applet makes no
+> claim that it can detect motion. The persistent warning, safe default and two explicit
+> confirmations are the mitigation. A verified interlock remains optional future work.
 
 ## Fixed command contract
 
@@ -108,7 +109,8 @@ preview.
 
 ## Limits and open items
 
-- **Automatic park interlock is not implemented** (release gate above).
+- **Automatic park interlock is not implemented**; warning-only behaviour is the
+  accepted initial-release behaviour (see above).
 - QEMU, the GLES/EGL path, real `gdh` under the applet, and car acceptance are unrun;
   offline runs used the Xlib/Xft fallback and a test-double `gdh`.
 - No first install or self-install; no restart command; no `gdh report` action.

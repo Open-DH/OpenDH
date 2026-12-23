@@ -9,6 +9,9 @@ on the unit's own Python 2.6 and on Python 3.
 > key, no package and no USB image. The applet in [`applet/`](applet/README.md) is source
 > for an already-provisioned unit, not a first-install path.
 
+This is **source-first**: build and test from source; no prebuilt consumer installation
+media is distributed here.
+
 - [Design](DESIGN.md): how installing, updating and rolling back work, what was tested,
   which checks on hardware remain, and what is still open.
 - [Package format](BUNDLE_FORMAT.md): the exact rules for a `.gdhb` file.
