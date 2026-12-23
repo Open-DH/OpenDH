@@ -8,8 +8,8 @@
 OpenDH adds modern software to the original 9.2-inch head unit of the 2015 Genesis sedan
 (32-bit Atom, MeeGo Linux). This repository holds the product's application source. The
 main component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
-adapter, with optional turn guidance on the factory cluster and HUD. Four screensavers are the second. Both work beside the factory software, not instead
-of it.
+adapter, with optional turn guidance on the factory cluster and HUD. There are also four screensavers.
+Everything works beside the factory software, not instead of it.
 
 **This is source to read, build and test.** The [installer](installer/README.md) is here as
 source for design review. It has never run on a car, and there is no package and no supported
@@ -51,10 +51,10 @@ contain a CarPlay receiver, and does not do authentication with the phone.
 
 ## How it relates to the DevKit
 
-The **OpenDH DevKit** is a separate project with the target compiler, headers, ABI check
+The [**OpenDH DevKit**](https://github.com/Open-DH/DevKit) is a separate project with the target compiler, headers, ABI check
 and head-unit emulator. This repository only calls its command line, through a path you
-give (`OPENDH_DEVKIT`). The DevKit is not public yet. Without it you can read everything
-and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
+give (`OPENDH_DEVKIT`). Without it you can read everything and run the host tests, or build
+with your own i686 / glibc 2.15 toolchain.
 
 ## State of this preview
 

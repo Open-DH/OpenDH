@@ -92,8 +92,8 @@ run says nothing about frame rate.
 
 ### Which DevKit
 
-It needs the DevKit revision in [devkit.json](../devkit.json) or a later one. **The DevKit is not
-public yet**, so you need access to it. The project's own results are in
+It needs the [DevKit](https://github.com/Open-DH/DevKit) revision in
+[devkit.json](../devkit.json) or a later one. The project's own results are in
 [Compatibility](COMPATIBILITY.md#test-results-for-this-preview).
 
 ## On hardware
@@ -103,6 +103,6 @@ There is no procedure here for running this on a car. That is deliberate.
 ## CI
 
 [ci/github-host-tests.yml](../ci/github-host-tests.yml) runs the host tests and the
-document check on GitHub. It is **not active** in this preview; run `make host-test
+document check on GitHub. It is **not active** yet; run `make host-test
 docs-check` yourself. It has read-only permissions, uses no secret and downloads no
 firmware or target compiler.
