@@ -24,7 +24,7 @@ Three versions matter:
 |---|---|
 | The frontend installed in one US car | Daily use: picture, touch, keys, music, Siri and calls in both directions |
 | That version plus two fixes | Emulator only. The fixes: return to the factory screen when the phone leaves but the adapter stays; tolerate a late first key frame |
-| **This source** | The second version plus the microphone and prompt changes in the [audio guide](AUDIO.md), without an instrument-cluster feature that is not part of this preview, and with rewritten comments |
+| **This source** | The second version plus the microphone and prompt changes in the [audio guide](AUDIO.md), with newer [cluster and HUD guidance](../cluster/README.md) (off by default) and rewritten comments |
 
 So nothing here was compiled from this repository and then driven. The DevKit's compiler
 (GCC 4.6) is also not the one that built the installed program.
@@ -33,11 +33,12 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 
 | Check | Result |
 |---|---|
-| Host tests | 38 passed, 0 failed, 0 skipped |
+| Host tests | 42 passed, 0 failed, 0 skipped |
 | Build with the DevKit compiler | No warnings. The emulator results below used this build |
 | ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
 | Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
 | Emulator, sound suite | 14 passed, 0 failed, 0 skipped. Same simulated parts, DevKit and software, and a simulated MICOM |
+| Both suites with cluster/HUD navigation on | 20 and 14 passed, 0 failed. Also simulated: the CAN bus, the phone's guidance and the idle factory navigation. The stand-ins are not in this repository |
 | Real adapter, real phone, car | Not run with this source |
 
 ## Screensavers
@@ -58,12 +59,24 @@ black until then, so that the reverse camera never waits for a whole map.
 
 | Check of this source | Result |
 |---|---|
-| Host tests | 6 of the 36 above |
+| Host tests | 6 of the 42 above |
 | Build with the DevKit compiler, ABI check | No warnings; passes |
 | Emulator, screensaver suite | 75 passed, 0 failed, 0 skipped. OpenGL ES, adapter and phone are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
 | Car | Not run |
 
+## Cluster and HUD guidance
+
+Optional, off by default, and it transmits on the car's CAN bus when on. The version before this one runs on
+one US car. **This version has not run on a car**: 4 of the 42 host tests above
+cover it, and the library for the factory navigation [ran in the emulator](../cluster/README.md#the-proxy-library-in-the-emulator). The head-unit
+build passes, and the factory navigation library passes the ABI check except for the one library
+path that is [meant to be there](../cluster/README.md#build-and-test). Other regions: unknown, and
+nothing checks the region for you.
+
 ## Known limits
+
+- **Frozen turn guidance** on a long straight road can stay on the cluster for
+  [up to 20 minutes](../cluster/README.md#when-the-arrow-goes-away).
 
 - **Not an installer.** Starting at boot, the Home icon and recovery are separate and not here.
 - **Bluetooth and factory calls** at the same time as CarPlay voice: untested and

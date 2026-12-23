@@ -5,7 +5,7 @@
 
     run.py [--build DIR] [--jobs N] [-k WORD] [--list]
 
-Every test compiles the real source files of carplay/ or screensavers/ with fake devices
+Every test compiles the real source files of carplay/, screensavers/ or cluster/ with fake devices
 around them.
 Results count separately: pass, fail, skip. Exit status 0 only if nothing failed.
 """
@@ -23,6 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC, ADAPTER = HERE.parent / "src", HERE.parent / "adapter"
 SAVERS = HERE.parent.parent / "screensavers"
+CLUSTER = HERE.parent.parent / "cluster/tests"
 CC = shlex.split(os.environ.get("CC", "cc"))
 FLAGS = ["-std=c99", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-misleading-indentation",
          "-Wno-format-truncation", "-ffunction-sections", "-fdata-sections",
@@ -63,6 +64,23 @@ signal time=1.6 sender=:1.5 -> destination=(null destination) serial=9 path=/Sys
    ]
 EOF
 sleep 3
+"""
+
+
+# Stands in for dbus-monitor: AppNavi's 1 Hz SetETAInfo, metres read from a file; its empty destination on demand.
+FAKE_NAVI = """#!/bin/sh
+while :; do
+  m=$(cat DIR/metres 2>/dev/null)
+  if [ "$m" != "-1" ]; then
+    echo "method call time=1.0 sender=:1.11 -> destination=com.dhavn.mostmanager.qtdbus serial=9 path=/navigation; interface=(null); member=SetETAInfo"
+    echo "   uint32 0"; echo "   uint32 2"; echo "   uint32 $m"; echo "   uint32 3"
+  fi
+  if [ -f DIR/tp ]; then
+    echo "method call time=1.1 sender=:1.11 -> destination=com.lge.car.micom serial=10 path=/Dtc; interface=com.lge.car.micom.dtc; member=LgeDBus_CANTPSendMsg"
+    echo "   array of bytes ["; echo "      04 9b 04 f4 00 00 00"; echo "   ]"
+  fi
+  sleep 0.4
+done
 """
 
 
@@ -109,6 +127,16 @@ def saver_setup(work):
         subprocess.run([str(tool), str(work / "terrain.h"), str(work / "terrain.ppm")], check=True, stdout=subprocess.DEVNULL)
     return {"flags": ["-D_XOPEN_SOURCE=700", f"-I{SAVERS / 'src'}", f"-I{SAVERS / 'tests/include'}", f"-I{work}",
                       *(f'-D{k}="{work / v}"' for k, v in (("SS_TMP", "tmp"), ("SS_FRONTEND", "frontend"), ("SS_HOME", "home")))]}
+
+
+def cluster_setup(work):
+    """The model writes the vectors that the C code must reproduce."""
+    script(work / "navi", FAKE_NAVI.replace("DIR", str(work)))
+    subprocess.run([sys.executable, "-B", str(CLUSTER / "gen_vectors.py"), str(work / "vectors.txt")], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    return {"args": [work / "vectors.txt", work / "metres"],
+            "flags": ["-DCN_TEST", "-DCN_FACTORY_STALE_MS=1500", f'-DCN_DBUS_MONITOR="{work / "navi"}"',
+                      *(f'-DCLUSTER_NAV_{k.upper()}="{work / k}"' for k in ("marker", "state", "heading"))]}
 
 
 def saver(title, sources):
@@ -163,10 +191,15 @@ TESTS = [
     saver("River", ["ss_river.c", "sshost.c"]),
     saver("Aurora", ["ss_aurora.c", "sshost.c"]),
     saver("Topo", ["ss_topo.c", "sshost.c"]),
+    test("cluster: reference model", CLUSTER / "test_adapter_model.py"),
+    test("cluster: adapter matches the model, threads, faults", CLUSTER / "test_cluster_nav.c", [SRC / "cluster_nav.c"], setup=cluster_setup),
+    test("cluster: frontend hooks, off by default", CLUSTER / "hooks_test.c",
+         [p for p in ALL if p.name not in ("main.c", "cluster_nav.c")], runs=[(str(i),) for i in range(6)]),
+    test("cluster: AppNavi shim", CLUSTER / "shim_test.py"),
     test("whole frontend: start, single copy, stop", "host_smoke_test.py", ALL),
 ]
 # These use the frontend's fixed /tmp paths, so they never overlap.
-SERIAL = {"lifecycle: worker start failure (main)", "whole frontend: start, single copy, stop"}
+SERIAL = {"cluster: frontend hooks, off by default", "lifecycle: worker start failure (main)", "whole frontend: start, single copy, stop"}
 
 
 def run_one(t, root):

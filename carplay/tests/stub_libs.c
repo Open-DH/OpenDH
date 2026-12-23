@@ -7,6 +7,8 @@
 #include <X11/Xlib.h>
 #include <libusb-1.0/libusb.h>
 
+#include "cluster_nav.h"
+
 #define W __attribute__((weak))
 #define NODEV(name, args) W int name args { return -ENODEV; }
 #pragma GCC diagnostic ignored "-Wunused-parameter"
@@ -88,3 +90,10 @@ X0(libusb_device *, libusb_get_device, (libusb_device_handle *h))
 NODEV(libusb_claim_interface, (libusb_device_handle *h, int i))
 NODEV(libusb_release_interface, (libusb_device_handle *h, int i))
 NODEV(libusb_bulk_transfer, (libusb_device_handle *h, unsigned char e, unsigned char *b, int n, int *t, unsigned o))
+
+/* The instrument-cluster component, for tests that link main.c without cluster_nav.c: off. */
+W int cluster_nav_optin_present(void) { return 0; }
+W int cluster_nav_start(void) { return -1; }
+W void cluster_nav_push(const uint8_t *payload, uint32_t len) { }
+W void cluster_nav_session_end(void) { }
+W void cluster_nav_stop(void) { }

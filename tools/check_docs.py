@@ -21,7 +21,7 @@ def anchors(path):
 
 def main():
     docs = [p for p in sorted(ROOT.rglob("*.md")) if "build" not in p.relative_to(ROOT).parts]
-    code = "\n".join(p.read_text() for d in ("carplay/src", "carplay/adapter", "carplay/tests", "screensavers/src") for p in (ROOT / d).glob("*.[chp]*"))
+    code = "\n".join(p.read_text() for d in ("carplay/src", "carplay/adapter", "carplay/tests", "screensavers/src", "cluster/shim") for p in (ROOT / d).glob("*.[chp]*"))
     names = subprocess.run([sys.executable, str(ROOT / "carplay/tests/run.py"), "--list"],
                            capture_output=True, text=True, check=True).stdout.lower().splitlines()
     bad, links = [], 0

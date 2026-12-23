@@ -24,7 +24,7 @@ LDLIBS  ?= -lusb-1.0 -lrt -lm -lX11 -lXi -lasound -lpthread -ldl
 INCLUDE := -Icarplay/src -Icarplay/adapter
 
 SRC  := main instance_lock video audio touch audio_route source_policy keys keys_xtest \
-        xtest_forward uinput_relay mic mic_mix voice_out mic_clock
+        xtest_forward uinput_relay mic mic_mix voice_out mic_clock cluster_nav
 ADPT := cpc200_usb cpc200_session
 OBJS := $(SRC:%=$(BUILD)/obj/%.o) $(ADPT:%=$(BUILD)/obj/%.o)
 HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
@@ -35,7 +35,7 @@ SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-s
 SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
 SS_PROFILES := river aurora topo space
 
-.PHONY: all carplay screensavers help doctor host-test emulator-test emulator-test-screensavers docs-check check-abi clean
+.PHONY: all carplay screensavers cluster-shim help doctor host-test emulator-test emulator-test-screensavers docs-check check-abi clean
 all: carplay screensavers
 carplay: $(APP)
 screensavers: $(SAVERS)
@@ -45,6 +45,7 @@ help:
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
 	@echo "make            OPENDH_DEVKIT=DIR   build everything for the head unit into $(BUILD)/"
 	@echo "make carplay | screensavers         build one of the two"
+	@echo "make cluster-shim                   the AppNavi library of cluster/, not part of the default build"
 	@echo "make check-abi  OPENDH_DEVKIT=DIR   build, then check it against the head unit's ABI"
 	@echo "make emulator-test OPENDH_DEVKIT=DIR  build, then the CarPlay suite in the DevKit's emulator"
 	@echo "make emulator-test-screensavers OPENDH_DEVKIT=DIR  build, then the screensaver suite"
@@ -87,6 +88,27 @@ $(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS)/src/ss_rules.h Makefile | $(BUILD)
 
 $(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS)/src/ss_rules.h $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
 	$(OPENDH_CC) $(SS_CFLAGS) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_LDLIBS)
+
+# The AppNavi library, for the preload hook and as the stand-in for AppNavi's map engine library
+# (cluster/README.md). Built only on request; nothing here installs it.
+SHIM_FLAGS := -std=gnu99 -O2 -Wall -Wextra -fPIC -shared
+ENGINE     := libredEngine3D.so
+cluster-shim: $(BUILD)/cluster/libcnshim.so $(BUILD)/cluster/libamos_gate.so $(BUILD)/cluster/$(ENGINE)
+
+$(BUILD)/cluster/libcnshim.so: cluster/shim/cnshim.c | $(BUILD)/toolchain.ok
+	@mkdir -p $(@D)
+	$(OPENDH_CC) $(SHIM_FLAGS) -o $@ $< -ldl
+
+$(BUILD)/cluster/libamos_gate.so: cluster/shim/gate.c | $(BUILD)/toolchain.ok
+	@mkdir -p $(@D)
+	$(OPENDH_CC) $(SHIM_FLAGS) -o $@ $< -ldl
+
+# Linked against an empty library that only carries the path of the real engine.
+$(BUILD)/cluster/$(ENGINE): cluster/shim/cnshim.c | $(BUILD)/toolchain.ok
+	@mkdir -p $(@D)
+	echo 'int cluster_unused;' > $(@D)/engine_path.c
+	$(OPENDH_CC) -fPIC -shared -Wl,-soname,/home/meego/cnshim/navlib/$(ENGINE) -o $(@D)/engine_path.so $(@D)/engine_path.c
+	$(OPENDH_CC) $(SHIM_FLAGS) -Wl,--no-as-needed -Wl,-soname,$(ENGINE) -o $@ $< $(@D)/engine_path.so -ldl
 
 docs-check:
 	$(PYTHON) tools/check_docs.py

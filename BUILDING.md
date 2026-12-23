@@ -56,5 +56,8 @@ need a newer glibc than the head unit has.
 They need `libX11`, `libEGL`, `libGLESv2` and glibc. `make carplay` and `make screensavers` build
 one of the two.
 
+`make cluster-shim` builds the optional [library for the factory navigation](cluster/README.md#how-the-shim-is-loaded)
+in `build/cluster/`. `make` alone does not.
+
 No compiler, header, sysroot or factory file is included in this repository. Do not add one
 to make a check pass.

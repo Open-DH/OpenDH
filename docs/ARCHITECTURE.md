@@ -34,6 +34,7 @@ service. Sound has [its own guide](AUDIO.md).
 | [keys_xtest.c](../carplay/src/keys_xtest.c), [xtest_forward.c](../carplay/src/xtest_forward.c) | Give unused keys back to the factory interface |
 | [uinput_relay.c](../carplay/src/uinput_relay.c) | Older way to do the same; diagnostic only |
 | [input_lease.h](../carplay/src/input_lease.h) | Lend the grabbed keys to another OpenDH app |
+| [cluster_nav.c](../carplay/src/cluster_nav.c) | Turn guidance on the factory cluster and HUD. Optional, off by default ([guide](../cluster/README.md)) |
 | [instance_lock.c](../carplay/src/instance_lock.c), [owned_log.h](../carplay/src/owned_log.h) | One copy at a time; bounded log |
 
 ## 1. A session, from adapter to picture

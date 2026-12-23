@@ -8,7 +8,7 @@
 OpenDH adds modern software to the original 9.2-inch head unit of the 2015 Genesis sedan
 (32-bit Atom, MeeGo Linux). This repository holds the product's application source. The
 main component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
-adapter. Four screensavers are the second. Both work beside the factory software, not instead
+adapter, with optional turn guidance on the factory cluster and HUD. Four screensavers are the second. Both work beside the factory software, not instead
 of it.
 
 **This is source to read, build and test. It is not an installer.** There is no package,
@@ -22,6 +22,7 @@ no install step and no supported way to put it on a car from here. Read
 | Understand the microphone and sound | [Audio guide](docs/AUDIO.md) |
 | Understand the whole frontend | [Architecture](docs/ARCHITECTURE.md) |
 | Understand the screensavers | [Screensavers](screensavers/README.md) |
+| Understand the cluster and HUD guidance | [Cluster and HUD](cluster/README.md) |
 | Compile it | [Building](BUILDING.md) |
 | Run the tests, with no hardware | [Testing](docs/TESTING.md) |
 | Look up a symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
@@ -37,8 +38,9 @@ make host-test      # a C compiler and Python 3.8+ are enough
 |---|---|
 | `carplay/adapter/` | USB client and session protocol for the CPC200-CCPA |
 | `carplay/src/` | The frontend: video, playback, microphone, input, factory hand-over |
-| `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver tests |
+| `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver and cluster tests |
 | `screensavers/` | Space, River, Aurora and Topo: source, shaders, tests |
+| `cluster/` | Cluster and HUD guidance: reference model, the library for the factory navigation, tests. Off by default |
 | `tools/`, `Makefile`, `ci/` | Build entry point, dependency check, sample CI job |
 
 The iPhone talks to the adapter, and the adapter does the CarPlay protocol. OpenDH does not

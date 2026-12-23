@@ -19,8 +19,8 @@ python3 carplay/tests/run.py -k mic         # names that contain "mic"
 python3 carplay/tests/run.py --build out    # keep programs and output
 ```
 
-They need a C compiler and Python 3.8, no root and no hardware, and take about half a
-minute. Each test compiles the real source files. Small stand-in headers replace ALSA,
+They need a C compiler and Python 3.8, no root and no hardware, and take one to two
+minutes. Each test compiles the real source files. Small stand-in headers replace ALSA,
 Xlib, libusb, EGL and OpenGL ES ([why](../carplay/tests/include/README.md)). The result line counts passed,
 failed and skipped tests separately. A skipped test gives its reason and is not a pass.
 
@@ -33,6 +33,7 @@ failed and skipped tests separately. A skipped test gives its reason and is not 
 | Source ownership | `-k takeover` | User selection, factory takeover, races, no fighting |
 | Input | `-k input` | Touch reader, key grab and return, release, loan to another app |
 | Screensavers | `-k screensavers` | Every way each program ends, its exit code, what it asks of CarPlay, refusal under the camera, settings and input files |
+| Cluster and HUD | `-k cluster` | C code against the reference model, stale guidance, output guard, the AppNavi library on a private D-Bus, off by default |
 | Lifecycle | `-k lifecycle`, `-k whole` | One copy, session replaced under load, workers that fail to start, start and stop of the full program |
 
 The microphone tests use generated samples. They show what our code does with samples, not

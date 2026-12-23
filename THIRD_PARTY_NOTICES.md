@@ -30,6 +30,11 @@ published under this license:
 
 That project's firmware files and tools are not included here.
 
+## Cluster navigation research
+
+The GPL project of tslany on the same subject was studied before `carplay/src/cluster_nav.c` was written.
+No code from it is included.
+
 ## Interface information
 
 Device names, message numbers and D-Bus names of the head unit's own software appear where the

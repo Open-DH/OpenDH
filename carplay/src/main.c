@@ -47,6 +47,7 @@
 #include "mic_mix.h"
 #include "voice_out.h"
 #include "mic_clock.h"
+#include "cluster_nav.h"
 
 #define STOP_FILE "/tmp/genesis_carplay_stop"
 
@@ -202,6 +203,10 @@ static int  g_voice_out_on = 0;         /* CarPlay voice output (decode 5) start
 static int  opt_pcm_probe = 0;             /* enumerate PCM capabilities and exit      */
 static int  opt_mic_rate = 0, opt_mic_ch = 0;   /* capture format override (0 = default) */
 static int  opt_return_code = 59;               /* wheel key that brings CarPlay back */
+
+/* CarPlay turn guidance on the factory cluster and HUD (cluster_nav.c). -1: decided by the opt-in
+ * file CLUSTER_NAV_OPTIN at start; --cluster-nav 0|1 wins. TRANSMITS on the car's CAN bus when on. */
+static int  opt_cluster_nav = -1;
 
 /* Bounded hard-key takeover (off by default). See keys_xtest.h:
  * the forward path must verify itself against the X server before the real
@@ -859,6 +864,7 @@ static void on_event(void *user, const cpc_event_t *ev)
             g_source_audio_mark = audio_chunks();
             pthread_mutex_unlock(&g_source_session_lock);
             fprintf(stdout, "[session] PHASE 0 ENDED\n");
+            if (opt_cluster_nav > 0) cluster_nav_session_end();
             g_siri_on = g_call_on = 0;
             g_voice_out_on = 0;
             mic_want(0);
@@ -876,6 +882,11 @@ static void on_event(void *user, const cpc_event_t *ev)
         g_source_audio_mark = audio_chunks();
         pthread_mutex_unlock(&g_source_session_lock);
         fprintf(stdout, "[session] PHONE UNPLUGGED\n");
+        if (opt_cluster_nav > 0) cluster_nav_session_end();
+        break;
+    case CPC_EV_RAW:
+        /* 0x2A dashboard data; the adapter copies subtype 200 and returns at once */
+        if (opt_cluster_nav > 0 && ev->type_id == 0x2A) cluster_nav_push(ev->data, ev->data_len);
         break;
     case CPC_EV_VIDEO:
         g_ended = 0; g_phone_gone = 0;
@@ -1317,6 +1328,7 @@ static void parse_args(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--audio-dev") && i + 1 < argc) opt_audio_dev = argv[++i];
         else if (!strcmp(argv[i], "--touch-dev") && i + 1 < argc) opt_touch_dev = argv[++i];
+        else if (!strcmp(argv[i], "--cluster-nav") && i + 1 < argc) opt_cluster_nav = atoi(argv[++i]) ? 1 : 0;
         else if (!strcmp(argv[i], "--test-file") && i + 1 < argc) opt_test_file = argv[++i];
         else if (!strcmp(argv[i], "--snapshot-log") && i + 1 < argc) opt_snapshot_log = argv[++i];
         else if (!strcmp(argv[i], "--audio-route")) opt_audio_route = 1;
@@ -1883,6 +1895,14 @@ int main(int argc, char **argv)
         if (opt_voice_tts && opt_mic_mix_ch >= 0 && opt_audio) voice_out_start(VOICE_OUT_DEVICE);
     }
 
+    if (opt_cluster_nav < 0) opt_cluster_nav = cluster_nav_optin_present();
+    if (opt_cluster_nav > 0 && !opt_test_file) {
+        fprintf(stdout, "[main] cluster/HUD navigation adapter on (%s)\n", CLUSTER_NAV_OPTIN);
+        if (cluster_nav_start()) opt_cluster_nav = 0;
+    } else {
+        opt_cluster_nav = 0;
+    }
+
     /* ---- self-test: drive the real video path from a local H.264 file ---- */
     if (opt_test_file) {
         FILE *f = fopen(opt_test_file, "rb");
@@ -2062,6 +2082,9 @@ int main(int argc, char **argv)
         g_transport_stage = "backoff";
         if (carplay_active()) g_session_fails = 0;   /* it worked; reset backoff */
         fprintf(stdout, "[main] session ended (rc=%d)\n", rc);
+        /* The adapter was unplugged or the USB link failed. Neither always sends PHASE 0 or
+         * UNPLUGGED first, and the last turn arrow must not outlive the session. */
+        if (opt_cluster_nav > 0) cluster_nav_session_end();
 
         activity_session_reset(0);
 
@@ -2159,6 +2182,7 @@ shutdown:
         }
         if (g_route_held) { audio_route_release(); g_route_held = 0; }
     }
+    if (opt_cluster_nav > 0) cluster_nav_stop();   /* clears the displays first */
     if (route_initialized) audio_route_shutdown();
     if (touch_active()) touch_stop();
     if (opt_audio) audio_stop();
