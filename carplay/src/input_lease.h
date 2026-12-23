@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 #ifndef ARCADE_INPUT_LEASE_H
 #define ARCADE_INPUT_LEASE_H
 /* Cooperative input loan: another OpenDH app (a game, for example) asks the frontend to

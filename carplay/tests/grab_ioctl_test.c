@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* EVIOCGRAB takes its flag as the ioctl argument itself: non-zero grabs, 0 releases. Passing
  * a pointer makes every "release" a second grab, and the factory never gets its keys back. */
 #define ioctl fake_ioctl

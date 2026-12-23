@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Capture gain: the real mic.c worker and CPC encoder on the
  * timed ALSA double of mic_capture_test.c (included; its own main is renamed).
  * In the car the raw left lane reached 32768 and the output sat on the 30000 limiter,

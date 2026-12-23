@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Drive the real voice and session events of main.c and check the microphone, mixing and
  * voice-output requests they make. main.c is included, the device and session edges are
  * stubbed, and --gc-sections drops the UI and device code. */

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Turn the shader files into C string constants: src/glsl/river.vs becomes GLSL_river_vs.
 
     glsl.py SHADER_DIR OUT.h

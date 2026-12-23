@@ -34,7 +34,7 @@ That project's firmware files and tools are not included here.
 
 Device names, message numbers and D-Bus names of the head unit's own software appear where the
 program must talk to it. They were learned by measurement in a car and by studying the
-software installed on it. No factory program, source file, header, library, font or picture is
+software installed on it, so this is not a clean-room design. No factory program, source file, header, library, font or picture is
 included.
 
 ## Libraries used at run time, not included
@@ -53,5 +53,5 @@ repeat names and values of public interfaces, and are not copies of those librar
 
 ## Images
 
-`docs/images/` is the OpenDH logo. The letters of its tagline are outlines drawn from Noto
+`docs/images/` is the OpenDH logo ([terms](TRADEMARKS.md)). The letters of its tagline are outlines drawn from Noto
 Sans (SIL Open Font License 1.1). No font file is included.

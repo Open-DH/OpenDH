@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Test-only stand-in for <X11/Xlib.h>. See ../README.md. */
 #ifndef TEST_XLIB_H
 #define TEST_XLIB_H

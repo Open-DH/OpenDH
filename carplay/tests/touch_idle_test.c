@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Does the touch reader spin while the panel is idle? touch.c is compiled with -Dioctl=
  * and -Dread= below, otherwise unmodified; only ioctl() (EVIOCGABS) is faked and read()
  * is counted. The device is a FIFO with a writer held open and nothing written:

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * ringbuf.h — tiny bounded byte ring buffer with whole-record semantics.
  *

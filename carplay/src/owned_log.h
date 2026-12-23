@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Rotate only the frontend's two owned regular-file streams, under stdio lock.
  * Pipes/terminals and arbitrary redirected files are left alone. Checked every
  * status interval: 1 MiB plus one interval's output, with one backup. */

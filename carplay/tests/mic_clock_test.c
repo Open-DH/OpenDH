@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* mic_clock.c against a fake /dev/gpio_ctl. Build with -DMIC_CLOCK_TEST. */
 #include "mic_clock.h"
 

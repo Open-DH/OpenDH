@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The decoder's log is capped at 1 MiB, keeping its first 8 KiB (which hold PLAYING). */
 static char gst_log[512];
 #define GST_LOG_PATH gst_log

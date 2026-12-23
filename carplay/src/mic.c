@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Car microphone capture and uplink. Capture and serialized USB output have
  * separate workers and locks; a stalled USB write must never stop draining ALSA.
  * This file does no DSP loading and no GPIO, MICOM or codec control: mic_clock.c

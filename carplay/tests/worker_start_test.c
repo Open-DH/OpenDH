@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Exercise production main's partial worker-start cleanup without hardware. */
 #define main frontend_main
 #define pthread_create fake_worker_create

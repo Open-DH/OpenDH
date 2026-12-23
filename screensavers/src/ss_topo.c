@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * ss_topo - an abstract topographic map that scrolls under the car, heading up.
  *

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* A worker thread that cannot start must leave nothing open. Built once per module with
  * -DFAIL_AUDIO, -DFAIL_TOUCH, -DFAIL_KEYS or -DFAIL_ROUTE. */
 #define pthread_create fail_worker

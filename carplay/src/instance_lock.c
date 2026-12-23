@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 #define _GNU_SOURCE
 #include "instance_lock.h"
 #include <errno.h>

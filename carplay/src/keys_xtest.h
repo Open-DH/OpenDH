@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * keys_xtest.h — XTEST-backed grab forward, and the safe pre-flight probe.
  *

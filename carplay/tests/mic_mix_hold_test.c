@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Close-hold cases for mic_mix.c. Same harness as mic_mix_test.c: built with
  *   -DMIC_MIX_DBUS_SEND=<fake script> -DMIC_MIX_MARKER=<tmp> -DSEND_TIMEOUT_MS=600 -DACK_TIMEOUT_MS=300
  * and the default CLOSE_HOLD_MS (1000). A thread plays the MICOM and acknowledges each send. */

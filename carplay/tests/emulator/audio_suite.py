@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """CarPlay sound in the DevKit's head-unit emulator: microphone channel, prompts, interruptions.
 
     genesisctl emulator start --headless --audio wav --wait 300

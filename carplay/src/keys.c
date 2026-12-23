@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * keys.c — factory hard-key and rotary-dial input mapped onto CarPlay.
  *

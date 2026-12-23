@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Test-only stand-in for <GLES2/gl2.h>. See carplay/tests/include/README.md. */
 #ifndef TEST_GL2_H
 #define TEST_GL2_H

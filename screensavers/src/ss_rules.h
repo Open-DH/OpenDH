@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * ss_rules.h - when a screensaver must leave, and how it lives beside CarPlay.
  *

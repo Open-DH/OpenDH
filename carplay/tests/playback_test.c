@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Adapter audio packets to the ALSA write boundary, with the real queue, conversion and
  * player thread of audio.c. Known samples go in; the fake device records what is written. */
 #define _POSIX_C_SOURCE 200809L

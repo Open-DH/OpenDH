@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Production handshake tested with a deterministic fake USB transport. */
 #define clock_gettime fake_clock_gettime
 #define nanosleep fake_nanosleep

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Check the documents against the tree: links and anchors resolve, functions named as
 `name()` exist in the source, and every `-k WORD` selects at least one test."""
 import re

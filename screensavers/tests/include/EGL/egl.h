@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Test-only stand-in for <EGL/egl.h>. See carplay/tests/include/README.md. */
 #ifndef TEST_EGL_H
 #define TEST_EGL_H

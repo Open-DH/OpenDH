@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Start the complete frontend on this computer with no adapter, sound card or X server.
 
 It must start, keep retrying, refuse a second copy, and leave within a few seconds when the

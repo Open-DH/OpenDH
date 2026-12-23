@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """CarPlay checks in the DevKit's head-unit emulator, against its simulated adapter.
 
     genesisctl emulator test --suite-file carplay/tests/emulator/suite.py --build DIR

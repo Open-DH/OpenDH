@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * mic_mix.h — share the factory MICOM mixing channel with the factory while CarPlay voice
  * needs the car microphone.

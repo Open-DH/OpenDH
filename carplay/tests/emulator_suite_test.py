@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """The emulator suite itself, without an emulator: with a dead frontend it must run to the end,
 fail its behaviour checks and clean up; without a build it must skip, not pass."""
 import os

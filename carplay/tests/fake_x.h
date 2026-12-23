@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* A small in-memory X server for foreground tests: root children in stacking order, map
  * state, geometry and names. Nothing is drawn. */
 #ifndef FAKE_X_H

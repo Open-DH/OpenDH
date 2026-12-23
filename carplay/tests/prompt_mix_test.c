@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Prompts over music in audio.c, against a 100 ms device that plays in real time and keeps
  * everything it was given. Music is the constant 1000 and a prompt the constant 4000, so every
  * output frame says what was in it. SIMULATED: no adapter, no amplifier. */

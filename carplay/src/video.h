@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* video.h — Genesis CarPlay video sink (factory GStreamer 0.10 HW decode). */
 #ifndef GENESIS_VIDEO_H
 #define GENESIS_VIDEO_H

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * sshost - the shared runtime of the GLES2 screensavers ss_river, ss_aurora and
  * ss_topo (ss_space predates it and keeps its own copy).

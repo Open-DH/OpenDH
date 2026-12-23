@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Build and run the host tests. Needs a C compiler and Python 3.8+, no other package.
 
     run.py [--build DIR] [--jobs N] [-k WORD] [--list]

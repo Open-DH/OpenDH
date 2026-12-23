@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* voice_out.c on a fake ALSA: device and format, open only while wanted, voice packets
  * reach the PCM, close on want(0) with the queued audio played, fallback when the device
  * is busy, xrun recovery, a stuck device never hangs callers or stop(). */

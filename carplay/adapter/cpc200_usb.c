@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * cpc200_usb.c — CPC200-CCPA USB transport (libusb-1.0).
  */

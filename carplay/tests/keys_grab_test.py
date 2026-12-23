@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Offline tests for the bounded hard-key takeover (keys.c + uinput_relay.c).
 
 No /dev/uinput, no X server, no head unit, no root: the whole kernel/X layer is

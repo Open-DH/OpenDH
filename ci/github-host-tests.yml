@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 # Not active here. To use it, copy it to .github/workflows/host-tests.yml.
 name: Host tests
 

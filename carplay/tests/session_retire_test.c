@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* One thread keeps sending while another keeps replacing and freeing the session object.
  * A send must never touch a freed session. Built once with -DRETIRE_KEYS, once without. */
 #define _GNU_SOURCE

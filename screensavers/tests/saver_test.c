@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* When does a screensaver leave, and what does it tell CarPlay? The whole real program on an
  * in-memory X server and a GL that draws nothing. Every buffer swap moves the clock 20 ms, so
  * each case is quick and exact. The four programs run the same cases. */

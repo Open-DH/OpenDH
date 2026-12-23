@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """Say what each step needs and what is missing here.
 
     doctor.py             report on every step; fails only if the host tests cannot run

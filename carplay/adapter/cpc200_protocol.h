@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-FileCopyrightText: 2025 lvalen91 */
+/* SPDX-License-Identifier: MPL-2.0 AND MIT */
 /*
  * cpc200_protocol.h — CarlinKit CPC200-CCPA "A15W" wire protocol (pure, no I/O).
  *

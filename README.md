@@ -63,9 +63,20 @@ and run the host tests, or build with your own i686 / glibc 2.15 toolchain.
 
 ## License and names
 
-**No license has been chosen yet**, so no permission to copy, change or redistribute is
-granted beyond what the law allows. Third-party material is listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Copyright 2026 OpenDH Contributors.
+
+| Part | License |
+|---|---|
+| Code: every file, unless it says otherwise | [MPL-2.0](LICENSE) |
+| Documentation | [CC BY 4.0](LICENSES/CC-BY-4.0.txt); code samples inside it are MPL-2.0 |
+| OpenDH name and logo | Not licensed: [names and logos](TRADEMARKS.md) |
+| Material from others | [Third-party notices](THIRD_PARTY_NOTICES.md) |
+
+You may use, change and sell the program, and combine it with your own closed files. If you
+distribute it, the MPL files stay under the MPL, and you offer their source with your changes.
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
+> the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 OpenDH is an independent project. Hyundai, Genesis, Apple, CarPlay, iPhone, Siri and
 CarlinKit are names of their owners, who do not endorse or support it.

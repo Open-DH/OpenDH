@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * uinput_relay.c — Linux/uinput relay backend and the X confirmation interlock.
  *

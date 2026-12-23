@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* See fake_x.h. */
 #define _POSIX_C_SOURCE 200809L
 #include "fake_x.h"

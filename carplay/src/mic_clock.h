@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 #ifndef GENESIS_MIC_CLOCK_H
 #define GENESIS_MIC_CLOCK_H
 

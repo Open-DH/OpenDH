@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* voice_out.c — CarPlay voice downlink on the factory voice output. See voice_out.h.
  * One worker thread owns the PCM. It opens on want(1), writes queued packets
  * non-blocking, and on want(0) lets the queued audio play out (bounded) and closes, so

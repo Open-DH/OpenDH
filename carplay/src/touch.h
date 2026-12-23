@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* touch.h — Genesis factory touchscreen → CPC200 MultiTouch (0x17). */
 #ifndef GENESIS_TOUCH_H
 #define GENESIS_TOUCH_H

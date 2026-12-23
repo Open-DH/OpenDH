@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* One frontend per head unit: the lifetime lock with competing processes. */
 #include "instance_lock.c"
 #include <assert.h>

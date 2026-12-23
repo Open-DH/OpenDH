@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Explicit audio-source intent, independent of UI visibility (--native-source).
  * Caller serialises access. No adapter phase events are required. */
 #ifndef GENESIS_SOURCE_POLICY_H

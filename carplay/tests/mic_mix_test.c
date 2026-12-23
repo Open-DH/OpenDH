@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Host test for mic_mix.c. Built by run.py with
  *   -DMIC_MIX_DBUS_SEND=<fake script> -DMIC_MIX_MARKER=<tmp> -DSEND_TIMEOUT_MS=600 -DACK_TIMEOUT_MS=300
  * The fake dbus-send appends its argv to $FAKE_LOG (sleeps if $FAKE_HANG exists, exits $FAKE_RC).

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 # OpenDH product build. `make help` lists the targets.
 #
 #   make host-test                          needs a C compiler and Python 3 only

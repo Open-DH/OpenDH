@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* EGL and OpenGL ES that draw nothing. fake_frame() runs at every buffer swap;
  * fake_egl_fails and fake_shader_fails make the start fail. */
 #include <EGL/egl.h>

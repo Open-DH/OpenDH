@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * voice_out.h — play the CarPlay voice downlink (Siri, calls: 16 kHz mono) on the factory
  * voice/TTS output while a MICOM mixing channel is open.

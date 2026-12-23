@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Who owns the panel: the real UI code of main.c on an in-memory X server (fake_x.c), with
  * a simulated decoder, session and factory windows. Nothing here involves the head unit's
  * GPU overlay: that needs the car. */

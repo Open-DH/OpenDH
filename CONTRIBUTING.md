@@ -31,5 +31,32 @@ these. If a test needs data, generate it.
 **Working on a car** is outside this repository. Nothing here is an instruction to change a
 vehicle.
 
-There is no license yet (see the [README](README.md#license-and-names)), so ask first
-before you put work into a large contribution.
+## License of your contribution
+
+You keep the copyright in your work. By contributing you license it under the license of the file
+you change, or the one the [README](README.md#license-and-names) gives for new files of that kind.
+New source files start with the two `SPDX` lines that the other files have.
+There is no contributor license agreement.
+
+**Sign off every commit** with `git commit -s`. It adds a line with your name and address:
+
+    Signed-off-by: Your Name <you@example.com>
+
+With it you agree to the [Developer Certificate of Origin 1.1](DCO.txt): you wrote the change, or
+have the right to submit it under that license. A pseudonym and a GitHub no-reply address are fine.
+The line stays in the history. Forgot it? `git commit --amend -s`, or `git rebase --signoff main` for
+several commits.
+
+**Say in the pull request where it came from:**
+
+- *Copied or adapted code or text:* the source, its author and its license. GPL and AGPL code, and
+  code without a license, cannot be accepted. Add permissive material to
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- *AI tools:* that you used one, and for which parts. You sign off on the result like your own work.
+- *Interface information* (message numbers, device names, layouts): how you learned it, for example
+  "measured in a car", "seen in the emulator" or "read in the factory program". Describe it in your
+  own words, and leave out decompiled code.
+- *Confidential material:* do not send anything you hold under a confidentiality agreement, such as
+  Apple's MFi Program.
+
+If something that should not be here got in, write to security@opendh.dev instead of opening an issue.

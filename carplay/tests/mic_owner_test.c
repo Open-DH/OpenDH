@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Who holds the MICOM voice path: factory voice functions, phone calls and navigation prompts
  * against mic_mix.c. Same harness as mic_mix_test.c, with short settle times. A thread plays
  * the MICOM with the channel rules of docs/AUDIO.md: what each request clears, the microphone

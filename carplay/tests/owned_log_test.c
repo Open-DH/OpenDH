@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* run.log rotates at 1 MiB with one backup; pipes and other files are left alone. */
 #define _GNU_SOURCE
 #include <assert.h>

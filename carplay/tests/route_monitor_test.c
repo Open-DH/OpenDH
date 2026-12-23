@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Host test for the audio_route.c monitor. A fake dbus-monitor on PATH
  * prints real dbus-monitor renderings of LgeDBus_AudioMainCHCtrl and LgeDBus_AudioMixCHCtrl
  * (multi-line and one-line byte arrays) plus a decoy method call carrying int32 274/1/1,

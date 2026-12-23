@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Test-only stand-in for <alsa/asoundlib.h>. See ../README.md. */
 #ifndef TEST_ASOUNDLIB_H
 #define TEST_ASOUNDLIB_H

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Settings, input files, key classes and the frontend's log lines, on the real source. */
 #undef NDEBUG
 #include <assert.h>

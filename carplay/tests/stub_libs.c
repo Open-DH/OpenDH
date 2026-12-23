@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Weak bodies for every ALSA, Xlib, XInput and libusb function carplay/ calls. No device
  * exists: opens fail, lists are empty. A test overrides the ones it needs by defining them.
  * With this file the whole frontend links and starts on a development computer. */

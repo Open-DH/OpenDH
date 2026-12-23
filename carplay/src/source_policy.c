@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 #include "source_policy.h"
 #include "audio_route.h"
 void source_select(source_policy *p, unsigned long observed)

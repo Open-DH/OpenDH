@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The real mic.c workers and cpc200_session.c encoder, between a timed fake ALSA capture
  * device and a fake (sometimes slow) USB endpoint. The FIFO overruns like the 2048-frame
  * target one and keeps filling while a USB write blocks. Known samples go in on the left

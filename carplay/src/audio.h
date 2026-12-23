@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* audio.h — Genesis CarPlay media audio sink (factory ALSA). */
 #ifndef GENESIS_AUDIO_H
 #define GENESIS_AUDIO_H

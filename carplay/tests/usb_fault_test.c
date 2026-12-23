@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Exercise the production OUT completion handling, without opening devices. */
 #include "cpc200_usb.c"
 #include <assert.h>

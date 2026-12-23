@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * mic_mix.c — MICOM mixing channel open/close around CarPlay voice. See mic_mix.h.
  *

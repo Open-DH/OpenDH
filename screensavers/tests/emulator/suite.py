@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
 """The screensavers beside the CarPlay frontend, in the DevKit's head-unit emulator.
 
     make emulator-test-screensavers OPENDH_DEVKIT=DIR

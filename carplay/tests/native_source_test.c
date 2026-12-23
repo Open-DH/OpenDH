@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Exercise the production native_source_tick with fake hardware/session I/O.
  * Link-time section GC discards the real device startup and UI code. */
 #define main unused_frontend_main

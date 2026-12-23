@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Test-only stand-in for <libusb-1.0/libusb.h>. See ../README.md. */
 #ifndef TEST_LIBUSB_H
 #define TEST_LIBUSB_H

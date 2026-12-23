@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * xtest_forward.c - XTEST re-injection of unconsumed console events.
  * See xtest_forward.h for the design rationale.

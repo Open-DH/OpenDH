@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The cooperative input loan (input_lease.h) against the real grab logic of keys.c.
  * Only the relay backend and the session/audio calls are mocked. */
 #include "uinput_relay.c"

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * sshost - shared runtime of the River, Aurora and Topo screensavers; see sshost.h.
  *
