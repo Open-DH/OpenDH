@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define AUDIO_QUEUE_BYTES (512u * 1024u)   /* ~1.3 s @ 48k stereo S16LE */
@@ -155,12 +156,142 @@ void audio_set_gain(float gain)
 
 float audio_get_gain(void) { return g_gain; }
 
+/*
+ * Navigation prompts and notification sounds (audio_type 2) arrive while the music (type 1)
+ * keeps coming. They have their own queue and are added to the music here; one shared queue
+ * would play the two streams in turns. The music is lowered only when the adapter says so
+ * (audio_duck), because the phone may already have lowered it.
+ */
+#define NAV_PREBUF_BYTES  (48000u * 4u * 120u / 1000u)   /* two 60 ms packets */
+#define NAV_PREBUF_MS     150       /* a shorter sound starts after this */
+#define NAV_CHUNK         4096
+#define MEDIA_LATE_MS     100       /* music counts as running this long after its last packet */
+#ifndef DUCK_TIMEOUT_MS
+#define DUCK_TIMEOUT_MS   10000     /* never keep the music low without a prompt */
+#endif
+
+static ringbuf_t     g_nav;
+static int           g_nav_ready = 0;
+static long          g_nav_first = 0, g_nav_last = 0;     /* g_rb.m guards these and g_duck_* */
+static int           g_nav_playing = 0;
+static long          g_media_last = 0;                    /* player thread only */
+static float         g_duck_target = 1.0f, g_duck_step = 0.0f;
+static float         g_duck_now = 1.0f;                   /* player thread only */
+static unsigned long g_nav_bytes = 0, g_ducks = 0;
+
+static long mono_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
+}
+
+void audio_push_nav(const unsigned char *pcm, unsigned int len, unsigned decode_type)
+{
+    unsigned bytes;
+    if (!g_nav_ready || len == 0) return;
+    bytes = convert_to_sink(pcm, len, decode_type, 1.0f, g_conv,
+                            (unsigned)(sizeof(g_conv) / (2 * sizeof(int16_t))));
+    if (bytes == 0 || !rb_write_record(&g_nav, g_conv, bytes)) return;
+    pthread_mutex_lock(&g_rb.m);
+    g_nav_last = mono_ms();
+    if (!g_nav_first) g_nav_first = g_nav_last;
+    pthread_cond_broadcast(&g_rb.cv);
+    pthread_mutex_unlock(&g_rb.m);
+}
+
+void audio_duck(float volume, float seconds)
+{
+    if (!g_nav_ready) return;
+    if (!(volume > 0.0f) || volume > 1.0f) volume = 1.0f;      /* 0 means "not specified" */
+    if (!(seconds >= 0.02f)) seconds = 0.02f;
+    if (seconds > 2.0f) seconds = 2.0f;
+    pthread_mutex_lock(&g_rb.m);
+    if (volume < g_duck_target) g_ducks++;
+    g_duck_target = volume;
+    g_duck_step = 1.0f / (seconds * (float)g_rate);
+    g_nav_last = mono_ms();
+    pthread_mutex_unlock(&g_rb.m);
+}
+
+/* g_rb.m held. 1 = prompt audio may be mixed now, 0 = none, -1 = collecting its first packets. */
+static int nav_state(size_t queued)
+{
+    if (queued < 4) {
+        g_nav_playing = 0;
+        g_nav_first = 0;
+        return 0;
+    }
+    if (!g_nav_first) g_nav_first = mono_ms();
+    if (!g_nav_playing && queued < NAV_PREBUF_BYTES && mono_ms() - g_nav_first < NAV_PREBUF_MS) return -1;
+    g_nav_playing = 1;
+    return 1;
+}
+
+/* Fill buf with the next audio: music, prompt, or both. Returns bytes; 0 = stopped. */
+static size_t next_audio(unsigned char *buf, size_t cap)
+{
+    static int16_t prompt[NAV_CHUNK / 2];
+    int16_t *out = (int16_t *)buf;
+    size_t n, media, nav, i, got;
+    float target, step;
+    int state;
+
+    pthread_mutex_lock(&g_rb.m);
+    for (;;) {
+        pthread_mutex_lock(&g_nav.m); nav = g_nav.len; pthread_mutex_unlock(&g_nav.m);
+        state = nav_state(nav);
+        media = g_rb.len;
+        if (media) g_media_last = mono_ms();
+        if (media || g_rb.stop) break;
+        /* Running music is only late: a prompt written alone now would cut a hole in it. */
+        if (state > 0 && mono_ms() - g_media_last > MEDIA_LATE_MS) break;
+        if (state) {
+            struct timespec t;
+            clock_gettime(CLOCK_REALTIME, &t);
+            t.tv_nsec += 10000000L;
+            if (t.tv_nsec >= 1000000000L) { t.tv_sec++; t.tv_nsec -= 1000000000L; }
+            pthread_cond_timedwait(&g_rb.cv, &g_rb.m, &t);
+        } else pthread_cond_wait(&g_rb.cv, &g_rb.m);
+    }
+    if (g_duck_target < 1.0f && mono_ms() - g_nav_last > DUCK_TIMEOUT_MS) g_duck_target = 1.0f;
+    target = g_duck_target; step = g_duck_step;
+    if (!media && g_rb.stop) { pthread_mutex_unlock(&g_rb.m); return 0; }
+    pthread_mutex_unlock(&g_rb.m);
+
+    if (state <= 0) n = rb_try_read(&g_rb, buf, cap);
+    else {
+        n = nav < NAV_CHUNK ? nav : NAV_CHUNK;
+        if (n > cap) n = cap;
+        if (media >= 4 && media < n) n = media;
+        n &= ~(size_t)3;
+        got = media >= 4 ? rb_try_read(&g_rb, buf, n) : 0;
+        memset(buf + got, 0, n - got);
+    }
+    if (g_duck_now != target || target != 1.0f)
+        for (i = 0; i + 1 < n / 2; i += 2) {
+            if (g_duck_now < target) { g_duck_now += step; if (g_duck_now > target) g_duck_now = target; }
+            else if (g_duck_now > target) { g_duck_now -= step; if (g_duck_now < target) g_duck_now = target; }
+            out[i] = (int16_t)(out[i] * g_duck_now);
+            out[i + 1] = (int16_t)(out[i + 1] * g_duck_now);
+        }
+    if (state > 0) {
+        got = rb_try_read(&g_nav, prompt, n);
+        for (i = 0; i < got / 2; i++) {
+            int v = out[i] + prompt[i];
+            out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        g_nav_bytes += got;
+    }
+    return n;
+}
+
 static void *player_thread(void *arg)
 {
-    unsigned char buf[WRITE_CHUNK];
+    unsigned char buf[WRITE_CHUNK] __attribute__((aligned(4)));
     (void)arg;
     while (g_running) {
-        size_t n = rb_read(&g_rb, buf, sizeof(buf));
+        size_t n = next_audio(buf, sizeof(buf));
         if (n == 0) break;                       /* stopped + drained */
         n -= (n % (g_channels * 2));             /* whole frames only */
         if (n == 0) continue;
@@ -211,12 +342,18 @@ int audio_start(const char *device, unsigned rate, unsigned channels)
         snd_pcm_close(g_pcm); g_pcm = NULL;
         return -1;
     }
+    g_nav_ready = channels == 2 && rb_init(&g_nav, AUDIO_QUEUE_BYTES) == 0;
+    g_nav_first = g_nav_last = 0;
+    g_nav_playing = 0;
+    g_media_last = 0;
+    g_duck_target = g_duck_now = 1.0f;
     g_rb_ready = 1;
     g_channels = channels;
     g_rate = rate;
     g_running = 1;
     if (pthread_create(&g_thread, NULL, player_thread, NULL) != 0) {
         g_running = 0; rb_free(&g_rb); g_rb_ready = 0;
+        if (g_nav_ready) { rb_free(&g_nav); g_nav_ready = 0; }
         snd_pcm_close(g_pcm); g_pcm = NULL;
         fprintf(stderr, "[audio] player worker creation failed\n");
         return -1;
@@ -242,10 +379,13 @@ void audio_stop(void)
     if (g_pcm) { snd_pcm_drain(g_pcm); snd_pcm_close(g_pcm); g_pcm = NULL; }
     rb_free(&g_rb);
     g_rb_ready = 0;
+    if (g_nav_ready) { rb_free(&g_nav); g_nav_ready = 0; }
 }
 
 unsigned long audio_chunks(void)    { return g_chunks; }
 unsigned long audio_bytes(void)     { return g_bytes; }
 unsigned long audio_underruns(void) { return g_underruns; }
 unsigned long audio_converted(void) { return g_converted; }
+unsigned long audio_nav_bytes(void) { return g_nav_bytes; }
+unsigned long audio_ducks(void)     { return g_ducks; }
 int           audio_active(void)    { return g_pcm != NULL; }

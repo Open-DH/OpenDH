@@ -24,11 +24,17 @@ void voice_out_stop(void) {}
 void mic_mix_configure(int ch) { (void)ch; }
 int mic_mix_start(int (*a)(void)) { (void)a; return 0; }
 void mic_mix_stop(void) { note("MS "); }
-void mic_mix_on_ack(int ch, int on) { (void)ch; (void)on; }
+static int owner = -1;                 /* factory channel that has the voice path */
+void mic_mix_on_ack(int ch, int on) { if (ch != 1) owner = on ? ch : -1; }
+int mic_mix_factory_owner(void) { return owner; }
+int mic_mix_close_mutes_main(int ch) { return ch != 0x70; }
 unsigned long audio_chunks(void) { return 0; }
 void video_push(const unsigned char *h, unsigned int n) { (void)h; (void)n; assert(0); }
 void audio_push_format(const unsigned char *p, unsigned int n, unsigned d, float v)
 { (void)p; (void)n; (void)d; (void)v; main_pushed++; }
+static int nav_pushed; static float duck = 1.0f, duck_time;
+void audio_push_nav(const unsigned char *p, unsigned int n, unsigned d) { (void)p; (void)n; (void)d; nav_pushed++; }
+void audio_duck(float v, float t) { duck = v; duck_time = t; }
 int cpc_session_send_command(cpc_session *s, uint32_t cmd)
 {
     assert(s == (cpc_session *)1);
@@ -200,6 +206,35 @@ int main(int argc, char **argv)
         memset(&ev, 0, sizeof(ev)); ev.type = CPC_EV_PHASE; ev.a = CPC_PHASE_ENDED;
         reset(); on_event(NULL, &ev); expect("M0 ", "session end while held closes mixing");
 
+        /* the factory phone takes the voice path during Siri, and gives it back */
+        on_audio_cmd(5, 1, 8); assert(vo_want);
+        on_mix_ack(2, 1);
+        if (vo_want) { puts("FAIL voice output kept while a factory call has the voice path"); exit(1); }
+        on_audio_cmd(5, 1, 1);
+        if (vo_want) { puts("FAIL new CarPlay voice took the output from the factory call"); exit(1); }
+        on_mix_ack(2, 0);
+        if (!vo_want) { puts("FAIL voice output not asked for again after the factory call"); exit(1); }
+        on_audio_cmd(5, 1, 9); on_audio_cmd(5, 1, 2); assert(!vo_want);
+        puts("PASS a factory call gets the voice output, and CarPlay voice gets it back");
+
+        /* navigation prompts, even 16 kHz ones, are not CarPlay voice */
+        reset(); on_audio_cmd(5, 2, 1); expect("", "a 16 kHz prompt opens neither mixing nor the voice output");
+        if (vo_want || g_voice_out_on) { puts("FAIL prompt counted as voice"); exit(1); }
+        before = main_pushed; av.a = CPC_AUDIO_16K; av.b = CPC_AUDIO_TYPE_NAV; on_event(NULL, &av);
+        if (nav_pushed != 1 || main_pushed != before) { puts("FAIL prompt did not go to the prompt queue"); exit(1); }
+        {
+            static uint8_t raw[16]; float low = 0.1f, secs = 0.5f;
+            cpc_event_t vol = av;
+            memcpy(raw + 4, &low, 4); memcpy(raw + 12, &secs, 4);
+            vol.payload = raw; vol.len = 16; vol.data = raw + 12; vol.data_len = 4; vol.b = CPC_AUDIO_TYPE_MAIN;
+            on_event(NULL, &vol);
+            if (duck != low || duck_time != secs || main_pushed != before) { puts("FAIL adapter volume message"); exit(1); }
+        }
+        on_audio_cmd(5, 2, 2);
+        if (duck != 1.0f) { puts("FAIL music stays low after the prompt"); exit(1); }
+        av.b = CPC_AUDIO_TYPE_MAIN;
+        puts("PASS prompts: own queue, music lowered on request and back after the prompt");
+
         opt_voice_tts = 0;
         reset(); on_audio_cmd(5, 1, 8); on_audio_cmd(5, 1, 1);
         if (vo_want) { puts("FAIL voice=main still wants the voice output"); exit(1); }
@@ -229,6 +264,10 @@ int main(int argc, char **argv)
     if (mix_reassert_due(202.0)) { puts("FAIL re-select repeated"); exit(1); }
     mix_note_ack(0, 300.0); mix_note_ack(1, 300.2);
     if (mix_reassert_due(302.0)) { puts("FAIL re-open did not cancel the pending re-select"); exit(1); }
+    on_mix_ack(0x70, 1); on_mix_ack(0x70, 0);
+    if (mix_reassert_due(monotonic_seconds() + 5.0)) { puts("FAIL a factory navigation prompt causes a re-select"); exit(1); }
+    on_mix_ack(2, 1); on_mix_ack(2, 0);
+    if (!mix_reassert_due(monotonic_seconds() + 5.0)) { puts("FAIL no re-select after a factory call"); exit(1); }
     puts("PASS mixing close -> one delayed main-channel re-select; re-open cancels it");
     optin_tests(argc > 1 ? argv[1] : NULL);
     if (!clock_calls) { puts("FAIL no voice start checked the microphone clock"); return 1; }

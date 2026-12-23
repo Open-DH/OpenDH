@@ -24,7 +24,7 @@ Three versions matter:
 |---|---|
 | The frontend installed in one US car | Daily use: picture, touch, keys, music, Siri and calls in both directions |
 | That version plus two fixes | Emulator only. The fixes: return to the factory screen when the phone leaves but the adapter stays; tolerate a late first key frame |
-| **This source** | The second version, without an instrument-cluster feature that is not part of this preview, and with rewritten comments |
+| **This source** | The second version plus the microphone and prompt changes in the [audio guide](AUDIO.md), without an instrument-cluster feature that is not part of this preview, and with rewritten comments |
 
 So nothing here was compiled from this repository and then driven. The DevKit's compiler
 (GCC 4.6) is also not the one that built the installed program.
@@ -33,10 +33,11 @@ So nothing here was compiled from this repository and then driven. The DevKit's 
 
 | Check | Result |
 |---|---|
-| Host tests | 36 passed, 0 failed, 0 skipped |
-| Build with the DevKit compiler | No warnings |
+| Host tests | 38 passed, 0 failed, 0 skipped |
+| Build with the DevKit compiler | No warnings. The two emulator results below used a build made with GCC 4.7 |
 | ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
 | Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
+| Emulator, sound suite | 14 passed, 0 failed, 0 skipped. Same simulated parts, and a simulated MICOM. Needs a newer DevKit than devkit.json names |
 | Real adapter, real phone, car | Not run with this source |
 
 ## Screensavers

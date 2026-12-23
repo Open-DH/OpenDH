@@ -26,8 +26,8 @@ failed and skipped tests separately. A skipped test gives its reason and is not 
 
 | You are changing | Run | What it checks |
 |---|---|---|
-| Playback | `-k audio` | Known samples from an adapter packet to the ALSA write, conversion, one queue for concurrent streams, underrun, stuck device |
-| Microphone | `-k mic` | Known samples from a timed fake capture device to the USB packet, wrong right channel, overruns, slow USB, gain, clock, gate, close hold, faults |
+| Playback | `-k audio` | Known samples from an adapter packet to the ALSA write, conversion, prompts mixed over music, underrun, stuck device |
+| Microphone | `-k mic` | Known samples from a timed fake capture device to the USB packet, wrong right channel, overruns, slow USB, gain, clock, gate, close hold, faults, factory calls and prompts on the same voice path |
 | Siri and call rules | `-k events` | Order of requests for each start, stop, overlap, unplug; settings file |
 | Foreground | `-k foreground` | Phone gone with the adapter attached, adapter removed, late key frame, dead decoder, HOME, camera, full-screen factory window |
 | Source ownership | `-k takeover` | User selection, factory takeover, races, no fighting |
@@ -62,6 +62,19 @@ decoder, a late key frame and a clean stop.
 Give the guest 2 GB of memory, and check that the factory HOME screen is in front before the
 first run. On a busy computer the timing checks can fail; repeat them before you suspect the
 frontend.
+
+### Sound
+
+```sh
+$OPENDH_DEVKIT/genesisctl emulator start --headless --audio wav --wait 300
+$OPENDH_DEVKIT/genesisctl emulator test --no-start --suite-file carplay/tests/emulator/audio_suite.py --build build
+```
+
+[audio_suite.py](../carplay/tests/emulator/audio_suite.py) has 14 checks: Siri opens the microphone
+channel, a factory phone call takes it and gives it back, prompts play over the music, answers get
+lost, the adapter vanishes. MICOM is **simulated** from what its firmware does, and the sound card is a
+file on your computer. It needs a DevKit with the stateful MICOM simulation, which is newer than the
+revision in devkit.json.
 
 ### Screensavers
 

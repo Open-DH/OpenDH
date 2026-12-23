@@ -27,6 +27,9 @@ int video_alive(void) { return !paused && !boundary_wait; }
 int video_boundary_wait(void) { return !paused && boundary_wait; }
 void mic_mix_want(int on) { (void)on; }
 void voice_out_want(int on) { (void)on; }
+int mic_mix_factory_owner(void) { return -1; }
+void audio_push_nav(const unsigned char *p, unsigned n, unsigned t) { (void)p; (void)n; (void)t; }
+void audio_duck(float v, float t) { (void)v; (void)t; }
 int voice_out_push(const void *b, unsigned n) { (void)b; (void)n; return 0; }
 int mic_clock_ensure(void) { return 1; }
 void mic_set_active(int on) { (void)on; }

@@ -24,6 +24,7 @@ numbers and the adapter's firmware line. The program does not log sound or pictu
 | Symptom | Look for | Meaning | Test |
 |---|---|---|---|
 | Music fine, Siri or caller silent | `[vout] open` … `failed`, or `refused 16 kHz mono` | The voice output is busy, so voice went to the main output, which is silent while a mixing channel is open | `-k "voice output"` |
+| Siri or a call waits, microphone silent | `[mix] CarPlay voice waits: factory ch …` | A factory call or voice recognition has the voice path. CarPlay gets it back afterwards | `-k "same path"` |
 | Everything silent, audio counters grow | No `amp channel acknowledged: 0x41` | The amplifier listens to another source | `-k takeover`, `-k "route monitor"` |
 | Silent after pressing MEDIA or RADIO | `[ui] CarPlay hidden (factory source selected)` | Expected: the factory source wins | `-k takeover` |
 | Voice too fast or slow | `decode=` in the `AUDIO_CMD` lines | Wrong format mapping | `-k playback` |

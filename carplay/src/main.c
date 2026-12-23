@@ -741,6 +741,8 @@ static const char *audiocmd_name(unsigned c)
     case 0x0A: return "MEDIA_START";
     case 0x0B: return "MEDIA_STOP";
     case 0x0E: return "INCOMING_CALL";
+    case 0x0F: return "TBT_START";
+    case 0x10: return "NAVI_COMPLETE";
     default:   return "?";
     }
 }
@@ -751,6 +753,9 @@ static int voice_hold(void)
 {
     return opt_voice_tts && opt_mic_mix_ch >= 0 && g_voice_out_on;
 }
+
+/* The factory's own voice functions need the voice output while they have the voice path. */
+static int voice_out_wanted(int on) { return opt_voice_tts && on && mic_mix_factory_owner() < 0; }
 
 static void mic_want(int on)
 {
@@ -768,7 +773,7 @@ static void mic_want(int on)
          * until factory voice recognition has run once since boot (measured). */
         mic_clock_ensure();
         mic_mix_want(1);
-        voice_out_want(opt_voice_tts);
+        voice_out_want(voice_out_wanted(1));
         if (session_available()) session_command(CPC_CMD_START_RECORD_MIC);
         g_mic_recording = 1;
         mic_set_active(1);
@@ -778,7 +783,7 @@ static void mic_want(int on)
         g_mic_recording = 0;
         mic_set_active(0);
         mic_mix_want(voice_hold());
-        voice_out_want(voice_hold());
+        voice_out_want(voice_out_wanted(voice_hold()));
         fprintf(stdout, "[focus] microphone OFF\n");
     }
 }
@@ -790,7 +795,7 @@ static void voice_path_sync(void)
     if (!opt_mic || opt_mic_source == 1) return;
     on = g_mic_recording || voice_hold();
     mic_mix_want(on);
-    voice_out_want(opt_voice_tts && on);
+    voice_out_want(voice_out_wanted(on));
 }
 
 static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd)
@@ -812,8 +817,8 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
     case 0x09: g_siri_on = 0; g_focus_changes++; fprintf(stdout, "[focus] SIRI end\n"); break;
     case 0x0A: g_media_on = 1; g_focus_changes++; fprintf(stdout, "[focus] MEDIA start\n"); break;
     case 0x0B: g_media_on = 0; g_focus_changes++; fprintf(stdout, "[focus] MEDIA stop\n"); break;
-    case 0x01: if (decode_type == CPC_AUDIO_16K) g_voice_out_on = 1; break;
-    case 0x02: if (decode_type == CPC_AUDIO_16K) g_voice_out_on = 0; break;
+    case 0x01: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 1; break;
+    case 0x02: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 0; break;
     case 0x0E: g_incoming_calls++; fprintf(stdout, "[focus] INCOMING CALL (%u)\n", g_incoming_calls); break;
     default: break;
     }
@@ -822,6 +827,10 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
      * PHONECALL_START can precede SIRI_STOP. */
     if (cmd == 0x04 || cmd == 0x05 || cmd == 0x08 || cmd == 0x09 || cmd == 0x03)
         mic_want((g_call_on || g_siri_on) && (opt_mic_source == 1 || g_mic_input_supported));
+    if (audio_type == CPC_AUDIO_TYPE_NAV) {
+        if (cmd == 0x02 || cmd == 0x10) audio_duck(1.0f, 0.5f);   /* prompt over: music back */
+        return;                         /* a 16 kHz prompt is not CarPlay voice */
+    }
     if ((cmd == 0x01 || cmd == 0x02) && decode_type == CPC_AUDIO_16K)
         voice_path_sync();
 }
@@ -877,6 +886,14 @@ static void on_event(void *user, const cpc_event_t *ev)
          * Voice (Siri/calls) also arrives here, but as 16 kHz MONO with
          * decode_type=5 - audio_push_format converts it, because feeding 16 kHz
          * into a 48 kHz stereo PCM would play it three octaves too slow. */
+        if (ev->data_len == 4 && ev->len == 16) {     /* no PCM: volume for the media stream */
+            float volume, seconds;
+            memcpy(&volume, ev->payload + 4, 4);
+            memcpy(&seconds, ev->data, 4);
+            fprintf(stdout, "[audio] adapter volume %.2f over %.2f s (type %u)\n", volume, seconds, ev->b);
+            if (opt_audio) audio_duck(volume, seconds);
+            break;
+        }
         g_last_dt = ev->a;
         g_last_at = ev->b;
         if (ev->a == CPC_AUDIO_16K) {
@@ -892,7 +909,9 @@ static void on_event(void *user, const cpc_event_t *ev)
             g_voice_len = ev->data_len;
             g_voice_pkts++;
         }
-        if (opt_audio && (ev->b == CPC_AUDIO_TYPE_MAIN || ev->b == CPC_AUDIO_TYPE_NAV)) {
+        if (opt_audio && ev->b == CPC_AUDIO_TYPE_NAV) {
+            audio_push_nav(ev->data, ev->data_len, ev->a);
+        } else if (opt_audio && ev->b == CPC_AUDIO_TYPE_MAIN) {
             /* voice_out_push() refuses unless the voice output is open (car-microphone mode) */
             if (!(ev->a == CPC_AUDIO_16K && voice_out_push(ev->data, ev->data_len) == 0))
                 audio_push_format(ev->data, ev->data_len, ev->a, 1.0f);
@@ -1377,8 +1396,10 @@ static int carplay_active(void)
  * Main-channel re-select after a mixing close. Measured: with the amp on 0x41
  * (acknowledged) and audio chunks flowing, CarPlay output stayed silent after mixing
  * channel 1 opened and closed; without mixing it is audible. The factory
- * re-sends its main-channel select after a voice session, so after every acknowledged
+ * re-sends its main-channel select after a voice session, so after an acknowledged
  * [ch,0] (ours or the factory's) we re-send the 0x41 select we already hold, once.
+ * Navigation channels (0x00, 0x15, 0x70) are left out: they mix over the music without
+ * muting it, and the re-select itself mutes the music for a moment.
  * The re-send waits MIX_REASSERT_DELAY_S: a factory VR end sends [1,0] just before
  * moving the main channel itself (0x00), and that takeover must be seen first. It is
  * sent only while we still hold the route and the MICOM still reports 0x41.
@@ -1396,8 +1417,11 @@ static void mix_note_ack(int on, double now)
 
 static void on_mix_ack(int channel, int on)
 {
+    int had = mic_mix_factory_owner(), has;
     mic_mix_on_ack(channel, on);
-    mix_note_ack(on, monotonic_seconds());
+    has = mic_mix_factory_owner();
+    if ((had < 0) != (has < 0)) voice_out_want(voice_out_wanted(g_mic_recording || voice_hold()));
+    if (mic_mix_close_mutes_main(channel)) mix_note_ack(on, monotonic_seconds());
 }
 
 /* 1 once, MIX_REASSERT_DELAY_S after the last close; the pending close is consumed. */

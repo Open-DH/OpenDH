@@ -7,6 +7,9 @@ Evidence labels used here:
 
 - **Car**: measured or heard in one US 2015 Genesis with the 9.2-inch head unit.
 - **Simulated**: shown with a fake device or in the emulator.
+- **Firmware**: read from the program of the car's microcontroller (MICOM), in the image for the
+  North American 2015 Genesis unless another one is named. It says what the code does, not what a car
+  was seen doing.
 - **Inferred**: read from factory programs or settings, consistent with what was measured.
 - **Unknown**.
 
@@ -19,7 +22,8 @@ speech at the wrong speed.
    not, and capture then delivers about 44,000 frames per second while the format says
    16,000. `mic_clock_ensure()`
 2. **Gate.** The car's microcontroller (MICOM) must have a *mixing channel* open. Until
-   then the capture device delivers static. `mic_mix_want()`
+   then the capture device delivers static. Factory calls and voice recognition use the same
+   mechanism, and only one voice channel is active at a time. `mic_mix_want()`
 3. **The right place to play the answer.** While a mixing channel is open, voice on the
    normal output is silent. It must go to the voice output. `voice_out_want()`
 
@@ -44,7 +48,8 @@ speech at the wrong speed.
 flowchart LR
   E["on_event(): audio packet"] --> Q{"16 kHz voice and<br/>voice output open?"}
   Q -- yes --> VO["voice_out_push()<br/>8 packets"] --> H0["plughw:0,0<br/>16 kHz mono"]
-  Q -- no --> C["audio_push_format()<br/>convert to 48 kHz stereo"] --> R["512 KiB queue"] --> P["player_thread()"] --> H1["main_cp"]
+  Q -- no --> C["audio_push_format()<br/>convert to 48 kHz stereo"] --> R["512 KiB queue"] --> P["player_thread()<br/>adds the prompt"] --> H1["main_cp"]
+  E -- "prompt (type 2)" --> N["audio_push_nav()<br/>own queue"] --> P
 ```
 
 | Adapter format | Rate, channels | Typical use | Conversion on the main output |
@@ -59,9 +64,17 @@ All samples are 16-bit little-endian.
 - **Buffering.** The queue takes whole packets and drops a packet that does not fit, so a
   stuck device cannot stop the USB reader. The device is opened with 100 ms of latency.
   Underruns are recovered in `player_thread()`.
-- **No mixer here.** Packets of all kinds share one queue in arrival order. Two overlapping
-  streams would play one after the other. In practice the phone mixes media and prompts
-  before it sends them (inferred from normal use).
+- **Prompts are mixed over the music.** The adapter can send navigation prompts and notification
+  sounds as audio type 2 while the music goes on as type 1. They have their own queue, and
+  `player_thread()` adds them to the music with limiting. 120 ms are collected first, so a late
+  packet does not cut a word. (Simulated)
+- **The music is lowered only when the adapter asks.** An audio message with no samples carries a
+  volume for the music, 0.1 for low and 1.0 for normal. `audio_duck()` moves there in a ramp, and
+  back at the end of the prompt or after 10 seconds without one. We add no lowering of our own,
+  because the phone may already have done it. (Simulated)
+- **Unknown:** whether every phone and adapter sends prompts apart from the music. No log from the
+  car shows a spoken prompt as type 2 yet. If they arrive already mixed, nothing changes.
+- **Other streams** of one type share a queue in arrival order.
 - **Fallback.** If the device cannot be opened, `main()` tries a fixed list of others.
 
 ### Amplifier input
@@ -141,8 +154,50 @@ state is logged as UNKNOWN and nothing more is sent until the next change.
 | 8 | Bluetooth Siri | Car: yes | Car: silent |
 
 Channel 1 is used because the factory also plays its own prompts on `hw:0,0` with it open.
-The channel seems to mix that analog voice output over the main sound (inferred from the
+The channel mixes that analog voice output over the main sound (inferred from the
 factory sound settings, and confirmed by voice being audible there).
+
+#### What MICOM does with each channel
+
+All of this is **Firmware**. Channels are in hexadecimal.
+
+| Channel | Microphone gate | Other voice channels |
+|---|---|---|
+| `01`, `50` | Opens it, closing closes it | Dropped, but these two leave each other alone |
+| `02`, `08`, `20`, `2a` | Opens it, closing closes it | Dropped |
+| `03`, `06` | Not opened | Dropped |
+| `04`, `05`, `07` | Closed | Dropped |
+| `30` to `35`, `71` | **Opening** closes it | Left marked as open, but nothing opens the gate again |
+| `00`, `15`, `70` (navigation) | Not touched | Not touched. Closing one mutes the mix input, which CarPlay voice also uses |
+| Any other | No effect and **no answer** | Not touched |
+
+- **One voice channel at a time.** A request for a voice channel, on *or off*, clears the others.
+  MICOM does not tell the one who lost it. So a late "close channel 1" also ends the microphone of
+  a phone call on channel 2.
+- **Some closes only get an answer** and change nothing: `02`, `08`, `20` while `04`, `05` or `06`
+  is active, `04` and `05` while `02`, `03`, `08` or `20` is, and `03` and `06` against each other.
+  Closing `01` always closes the gate.
+- **Answers take time.** MICOM works through a queue of 50 requests. Channel 1 is answered after
+  about 150 ms (Firmware), 158 to 182 ms in the car.
+- **Message `0x0110`** selects the main source. Switching mutes the main sound for a moment, which is why
+  the frontend selects `0x41` again only after a channel that needs it, and never after a
+  navigation channel.
+
+#### The other microphone command: `0x0165`
+
+MICOM also has a direct "phone microphone" command, `01 65`. **Whether it works depends on the
+firmware, so the frontend does not use it.**
+
+| MICOM firmware | `01 65` |
+|---|---|
+| North America, 2015 Genesis | Accepted, but the handler is **empty**: nothing happens (Firmware) |
+| North America, model year 2017 | Works (Firmware) |
+| Korea | Works (Firmware) |
+| Middle East, 2015 Genesis | Works (Firmware) |
+| Europe | Reported to work. We have not checked an image |
+
+On a car where it works it moves the same gate. It does not make the voice audible, and it does not
+settle who owns the microphone. The mixing channel does the job in every image above that we read.
 
 ### Settings
 
@@ -169,38 +224,68 @@ file `mic_clock_off` in the same directory turns the clock step off.
 | Program stopped normally | Closed | Closed at once, within a time limit | Released |
 | Program killed | Closed by the kernel | **Stays open** until the next start, which finds a marker file and closes it | Stays |
 | Capture has no data for 0.5 s, or over 3 overruns in 1 s | Closed for this voice session | Unchanged | Unchanged |
-| Voice output busy or refused | Unchanged | Unchanged | Voice goes to the main output, where it may be silent |
+| Voice output busy or refused when we open it | Unchanged | Unchanged | Voice goes to the main output, where it may be silent |
 | Factory selects another source | Unchanged | Unchanged | Given up |
-| Factory closes the mixing channel | May turn to static | Logged, not reopened until the next voice session | Unchanged |
+| Factory closes our mixing channel during CarPlay voice | Static until it is back | Opened again after 1.5 s, at most 3 times per voice session (Simulated) | Unchanged |
+| Factory voice channel opens during CarPlay voice | The factory has it | Nothing is sent until the factory closes its channel, then ours is opened again (Simulated) | Unchanged |
+| CarPlay voice ends while a factory channel is active | The factory keeps it | Nothing is sent: our close would end the factory's microphone (Simulated) | Unchanged |
+| Factory navigation prompt ends during CarPlay voice | Stays open | `1, on` sent once more after 0.3 s, so the caller is audible again (Simulated) | Unchanged |
 
 ## Bluetooth, factory calls and who owns the microphone
 
-**Nothing arbitrates.** The frontend opens channel 1 because CarPlay needs it. It does not
-ask whether the factory phone is using the microphone, and it does not tell the factory
-that CarPlay is.
+MICOM does not arbitrate: the last request wins, and nobody is told. So `mic_mix.c` follows every
+acknowledgement on the bus, from the factory's requests as well as ours, and works out who has the
+voice path. The rule is simple: **while a factory voice channel is active, the frontend sends
+nothing and closes the voice output.** CarPlay voice waits, and gets the path back when the
+factory lets go.
+
+These rules are tested against a simulated MICOM that follows the table above. **They have not run in
+a car yet.** The factory is still not told that CarPlay uses the microphone.
 
 | Situation | State |
 |---|---|
-| Siri and calls through CarPlay, no factory voice function active | Car: works in both directions |
+| Siri and calls through CarPlay, no factory voice function active | Car: works in both directions (before the ownership rules were added) |
 | Factory voice recognition before or after CarPlay voice | Car: both worked, one after the other |
-| Factory closes or opens a channel during CarPlay voice | Car: seen in single cases and logged; the audio went on |
+| A factory call or voice recognition starts during CarPlay voice | Simulated: the factory gets the microphone and keeps it; CarPlay gets it back afterwards. **Car: unknown** |
+| A factory call is already active when CarPlay voice starts | Simulated: CarPlay waits. **Car: unknown** |
 | The same phone also connected to factory Bluetooth for calls | **Unknown.** Bluetooth state was not recorded in our tests, so they say nothing about it |
-| A second phone rings on factory Bluetooth during CarPlay Siri or a call | **Unknown, unsupported** |
-| CarPlay call while a factory call is active (channel 2 against channel 1) | **Unknown, unsupported** |
-| Factory voice button pressed during a CarPlay call | **Unknown** |
-| A navigation prompt while CarPlay holds `hw:0,0` | **Unknown.** The device may be busy for one of them |
+| Frontend killed during voice, restarted during a factory call | The restart closes the channel left open, and the factory call loses its microphone. MICOM offers no way to ask first |
+
+If the bus monitor is gone, or a factory channel has shown no sign of life for 30 minutes, CarPlay
+voice no longer waits for it.
+
+### The voice output is a second thing to share
+
+`plughw:0,0` is opened directly, not through a mixing device, and the sound chip accepts one program
+at a time (inferred: one playback stream). Factory voice recognition, the Bluetooth phone, the
+camera's parking prompts and Settings open the same `plughw:0,0` (inferred: the name is in those
+programs). Whoever comes second can get "device busy".
+
+| Case | What happens |
+|---|---|
+| CarPlay voice idle | No conflict. The output is open only during CarPlay voice |
+| Factory voice function or call that opens a voice channel | The frontend closes the output when MICOM reports the channel (Simulated). A factory program that opened it a moment earlier may still have been refused, and not every one may try again: **unknown** |
+| Factory navigation prompt (`00`, `15`, `70`) during CarPlay voice | **Not solved.** We keep the output open, or the call would go silent. If the prompt needs the same device, it may be missing. Which device the factory navigation uses in this software is unknown; a newer version sends it to `hw:0,0` |
+| Parking prompts during CarPlay voice | **Unknown**, same risk |
+
+The way out is a shared ALSA device (`dmix`) on `hw:0,0`, as newer factory software has. It helps
+only if the factory programs use it too, and the ones above name the hardware directly. Changing
+our side alone does not remove the conflict.
 
 To learn more, log the factory's `LgeDBus_AudioMixCHCtrl` and `LgeDBus_AudioMainCHCtrl`
-signals during each case before changing code.
+signals, and who holds `/dev/snd/pcmC0D0p`, during each case before changing code.
 
 ## Limits and open questions
 
 - **Clipping.** The converter already reaches full scale (32,768) on loud speech in the
   car. Our gain of 0.5 stops the limiter from pumping, but cannot restore clipped samples.
 - **Echo** at the other end of a call: unknown. The frontend does no echo cancelling.
-- **Other regions, amplifiers and head units:** unknown. Device numbers, channel numbers,
-  GPIO 230 and the message numbers come from one US car. Check each before trusting it.
-- **Why** channel 1 gates the microphone: inferred, not read from MICOM's firmware.
+- **Other regions, amplifiers and head units:** not tested. The Korean and Middle East 2015 images
+  have the same channel, gate and queue rules (Firmware). Device numbers and GPIO 230 come from one US
+  car. Check each before trusting it.
+- **Channels `30` to `35` and `71`:** their use in this car is unknown. We never saw them on the bus.
+- **Prompts during a CarPlay call, or while the radio plays:** CarPlay's own prompts are mixed into
+  the main sound, which is muted or not selected then.
 
 ## Where to start reading
 
@@ -208,7 +293,8 @@ signals during each case before changing code.
 2. [mic_mix.h](../carplay/src/mic_mix.h), then [mic_clock.h](../carplay/src/mic_clock.h) and [voice_out.h](../carplay/src/voice_out.h)
 3. `open_capture()` and `capture_thread()` in [mic.c](../carplay/src/mic.c)
 4. Tests that show the expected order: [voice_events_test.c](../carplay/tests/voice_events_test.c),
-   [mic_mix_test.c](../carplay/tests/mic_mix_test.c), [mic_capture_test.c](../carplay/tests/mic_capture_test.c)
+   [mic_mix_test.c](../carplay/tests/mic_mix_test.c), [mic_owner_test.c](../carplay/tests/mic_owner_test.c),
+   [prompt_mix_test.c](../carplay/tests/prompt_mix_test.c), [mic_capture_test.c](../carplay/tests/mic_capture_test.c)
 
 ```sh
 python3 carplay/tests/run.py -k mic
