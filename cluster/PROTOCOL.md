@@ -18,7 +18,8 @@ it is idle, which caused the blinking.
 ## Maneuvers
 
 The table is `MANEUVERS` in [adapter_model.py](model/adapter_model.py): CarPlay's maneuver type, the picture beyond 0.3 mile,
-then the picture and angle within it. A type that is not in the table draws no arrow.
+then the picture and angle within it. A type that is not in the table draws no arrow. [CODES.md](CODES.md) lists
+what every other code drew.
 
 ## Rounding
 
