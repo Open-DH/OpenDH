@@ -16,6 +16,7 @@ here installs or enables anything, and no binary is included.
 | [shim/gate.c](shim/gate.c), [shim/navlib_proxy.sh](shim/navlib_proxy.sh) | Two narrower ways to load that library |
 | [tests/](tests) | Host tests with invented places |
 | [PROTOCOL.md](PROTOCOL.md) | The messages, the maneuver table, the safety rails |
+| [CODES.md](CODES.md) | What the cluster and HUD drew for each turn-picture code |
 
 ## Build and test
 
