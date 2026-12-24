@@ -21,11 +21,13 @@
 #include <assert.h>
 
 static char trace[256];
-static int script, optin;
+static int script, optin, units_km;
 static void note(const char *s) { strncat(trace, s, sizeof(trace) - strlen(trace) - 1); }
 
 int cluster_nav_optin_present(void) { note("optin? "); return optin; }
 int cluster_nav_start(void) { note("start "); return script == 'f' ? -1 : 0; }
+int cluster_nav_units_file_metric(void) { note("units? "); return units_km; }
+void cluster_nav_set_metric(int metric) { note(metric ? "km " : "mi "); }
 void cluster_nav_push(const uint8_t *p, uint32_t n) { assert(n == 3 && p[0] == 200); note("push "); }
 void cluster_nav_session_end(void) { note("end "); }
 void cluster_nav_stop(void) { note("stop "); }
@@ -65,20 +67,26 @@ int fake_run(cpc_session *s, double t)
 
 int main(int argc, char **argv)
 {
-    /* script, opt-in file, --cluster-nav value or 0, the calls it must cause */
-    static const struct { char script; int optin; const char *flag, *want; } cases[] = {
-        {'v', 1, NULL, "optin? start push end closed stop "},
-        {'p', 1, NULL, "optin? start push end end closed stop "},
-        {'u', 0, "1", "start push end end closed stop "},
-        {'v', 0, NULL, "optin? closed "},
-        {'p', 1, "0", "closed "},
-        {'f', 1, NULL, "optin? start closed "},
+    /* script, opt-in file, --cluster-nav value or NULL, units file says km, --cluster-units value
+     * or NULL, the calls it must cause */
+    static const struct { char script; int optin; const char *flag; int km; const char *units, *want; } cases[] = {
+        {'v', 1, NULL, 0, NULL, "optin? units? mi start push end closed stop "},
+        {'p', 1, NULL, 0, NULL, "optin? units? mi start push end end closed stop "},
+        {'u', 0, "1", 0, NULL, "units? mi start push end end closed stop "},
+        {'v', 0, NULL, 1, NULL, "optin? closed "},
+        {'p', 1, "0", 1, "km", "closed "},
+        {'f', 1, NULL, 0, NULL, "optin? units? mi start closed "},
+        {'v', 1, NULL, 1, NULL, "optin? units? km start push end closed stop "},
+        {'v', 1, NULL, 0, "km", "optin? km start push end closed stop "},
+        {'v', 1, NULL, 1, "mi", "optin? mi start push end closed stop "},
     };
-    char *args[] = {"hooks-test", "--no-video", "--no-audio", "--no-touch", "--cluster-nav", NULL, NULL};
-    int i = argc == 2 ? atoi(argv[1]) : -1;
+    char *args[10] = {"hooks-test", "--no-video", "--no-audio", "--no-touch"};
+    int n = 4, i = argc == 2 ? atoi(argv[1]) : -1;
     assert(i >= 0 && i < (int)(sizeof(cases) / sizeof(cases[0])));
-    script = cases[i].script; optin = cases[i].optin; args[5] = (char *)cases[i].flag;
-    frontend_main(cases[i].flag ? 6 : 4, args);
+    script = cases[i].script; optin = cases[i].optin; units_km = cases[i].km;
+    if (cases[i].flag) { args[n++] = "--cluster-nav"; args[n++] = (char *)cases[i].flag; }
+    if (cases[i].units) { args[n++] = "--cluster-units"; args[n++] = (char *)cases[i].units; }
+    frontend_main(n, args);
     if (strcmp(trace, cases[i].want)) { printf("FAIL case %d: got '%s' want '%s'\n", i, trace, cases[i].want); return 1; }
     printf("PASS case %d: %s\n", i, trace);
     return 0;

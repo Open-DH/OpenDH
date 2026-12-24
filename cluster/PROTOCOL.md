@@ -5,7 +5,7 @@ the cluster and HUD, or sent by the factory navigation itself.
 
 | Message | Carries | Layout |
 |---|---|---|
-| CAN `115` | turn picture and distance | byte 0 picture, 3 angle in 7.5-degree steps, 4-5 whole distance, 6 high nibble unit (2 miles, 3 feet), 7 high nibble bar 0-10, low nibble tenths |
+| CAN `115` | turn picture and distance | byte 0 picture, 3 angle in 7.5-degree steps, 4-5 whole distance, 6 high nibble unit (2 miles, 3 feet; [metric](#units) 0 metres, 1 km), 7 high nibble bar 0-10, low nibble tenths |
 | CAN `123` | countdown bar | `000000C0FFFF0F` + percent of the last 0.3 mile, `FF` for none |
 | CAN `506` | trip page | unit and tenths, arrival hour, minute, bearing, whole distance (2 bytes), `05`, `00` |
 | D-Bus `LgeDBus_CANTPSendMsg` | road name | `04 9B len F0` + UTF-16LE, at most 32 characters |
@@ -23,7 +23,28 @@ what every other code drew.
 
 ## Rounding
 
-Feet up to 288 m (tens below 50 ft, then fifties), then tenths of a mile, whole miles from 100 miles.
+Miles: feet up to 288 m (tens below 50 ft, then fifties), then tenths of a mile, whole miles from 100 miles.
+
+Metric: 5 m for 1-7 m, 10 m for 8-9 m, then down to tens of metres up to 299 m, the nearest
+hundred metres up to 949 m, km with tenths (nearest 100 m) up to 99.9 km, whole km after that.
+
+## Units
+
+Miles and feet are the default. For a cluster set to km, put `km` in the file
+`/home/meego/genesis_carplay/cluster_nav_units`, or start the frontend with `--cluster-units km`
+(`--cluster-units mi` wins over the file). The frontend logs the units it uses when the adapter starts.
+
+| | Miles (default) | Metric |
+|---|---|---|
+| `115` byte 6, high nibble | 3 feet, 2 miles | 0 metres, 1 km |
+| `506` byte 0, high nibble | 2 miles, always with tenths | 0 metres, 1 km with tenths |
+| Evidence | measured in the car (US) | inferred, not seen on a cluster |
+
+The metric codes and rounding were read from the factory navigation of two regions (US and Middle
+East) and the formatting code was run on a laptop: it matched [format_distance()](model/adapter_model.py)
+for every metre from 0 to 300 km. The Middle East navigation always sends km and metres to the cluster;
+the US one switches with its own units setting. The switch to the near picture (483 m) and the bar
+keep their miles distances in metric. What the factory uses there is not known.
 
 ## Safety rails
 

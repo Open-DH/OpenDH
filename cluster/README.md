@@ -6,7 +6,8 @@ the part that stops the destination blinking and the arrow flickering included.
 
 **Optional, off by default, and it transmits on the car's CAN bus when on.** The frontend starts it only if
 the file `/home/meego/genesis_carplay/cluster_nav_enable` exists or it is given `--cluster-nav 1`. Nothing
-here installs or enables anything, and no binary is included.
+here installs or enables anything, and no binary is included. Distances are in miles unless
+[km is chosen](PROTOCOL.md#units); km is untested on a car.
 
 | Path | What it is |
 |---|---|

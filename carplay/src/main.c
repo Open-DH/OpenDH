@@ -207,6 +207,8 @@ static int  opt_return_code = 59;               /* wheel key that brings CarPlay
 /* CarPlay turn guidance on the factory cluster and HUD (cluster_nav.c). -1: decided by the opt-in
  * file CLUSTER_NAV_OPTIN at start; --cluster-nav 0|1 wins. TRANSMITS on the car's CAN bus when on. */
 static int  opt_cluster_nav = -1;
+/* Its distance units: -1 decided by CLUSTER_NAV_UNITS ("km") at start, else miles; --cluster-units km|mi wins. */
+static int  opt_cluster_metric = -1;
 
 /* Bounded hard-key takeover (off by default). See keys_xtest.h:
  * the forward path must verify itself against the X server before the real
@@ -1366,6 +1368,7 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(argv[i], "--audio-dev") && i + 1 < argc) opt_audio_dev = argv[++i];
         else if (!strcmp(argv[i], "--touch-dev") && i + 1 < argc) opt_touch_dev = argv[++i];
         else if (!strcmp(argv[i], "--cluster-nav") && i + 1 < argc) opt_cluster_nav = atoi(argv[++i]) ? 1 : 0;
+        else if (!strcmp(argv[i], "--cluster-units") && i + 1 < argc) opt_cluster_metric = !strcmp(argv[++i], "km");
         else if (!strcmp(argv[i], "--test-file") && i + 1 < argc) opt_test_file = argv[++i];
         else if (!strcmp(argv[i], "--snapshot-log") && i + 1 < argc) opt_snapshot_log = argv[++i];
         else if (!strcmp(argv[i], "--audio-route")) opt_audio_route = 1;
@@ -1935,7 +1938,10 @@ int main(int argc, char **argv)
 
     if (opt_cluster_nav < 0) opt_cluster_nav = cluster_nav_optin_present();
     if (opt_cluster_nav > 0 && !opt_test_file) {
-        fprintf(stdout, "[main] cluster/HUD navigation adapter on (%s)\n", CLUSTER_NAV_OPTIN);
+        if (opt_cluster_metric < 0) opt_cluster_metric = cluster_nav_units_file_metric();
+        cluster_nav_set_metric(opt_cluster_metric);
+        fprintf(stdout, "[main] cluster/HUD navigation adapter on (%s), units %s\n", CLUSTER_NAV_OPTIN,
+                opt_cluster_metric ? "km" : "miles");
         if (cluster_nav_start()) opt_cluster_nav = 0;
     } else {
         opt_cluster_nav = 0;

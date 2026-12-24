@@ -36,6 +36,9 @@
 #include <stdint.h>
 
 #define CLUSTER_NAV_OPTIN "/home/meego/genesis_carplay/cluster_nav_enable"
+/* Distance units: "km" in this file (or --cluster-units km) sends km and metres, for a cluster set
+ * to km. Anything else, or no file: miles and feet. Read once at start. */
+#define CLUSTER_NAV_UNITS "/home/meego/genesis_carplay/cluster_nav_units"
 #ifndef CLUSTER_NAV_MARKER
 #define CLUSTER_NAV_MARKER "/tmp/genesis_carplay_cluster_showing"
 #endif
@@ -48,6 +51,9 @@
 
 /* ---- frontend API (threads, sockets, D-Bus) ---- */
 int  cluster_nav_optin_present(void);
+int  cluster_nav_units_file_metric(void);                       /* 1 if CLUSTER_NAV_UNITS says km */
+void cluster_nav_set_metric(int metric);                       /* before cluster_nav_start */
+int  cluster_nav_metric(void);
 int  cluster_nav_start(void);                                  /* 0 ok; clears a crash leftover */
 void cluster_nav_push(const uint8_t *payload, uint32_t len);   /* USB thread, one 0x2A payload */
 void cluster_nav_session_end(void);                            /* phone session ended/unplugged */

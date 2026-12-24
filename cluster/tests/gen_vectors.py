@@ -8,6 +8,7 @@
 The C core (cluster_nav.c) must reproduce every line; test_cluster_nav.c checks it.
 Line formats (times are epoch seconds, v5: Python repr of a float, read back exactly with strtod;
 the C test runs with TZ=PST8 = the model's -8 h):
+    U 0|1                            units for the lines below: 0 miles and feet, 1 km and metres
     D m unit whole tenths            format_distance
     E maneuver m hex|-               encode_115
     F dest_m eta_epoch hex           encode_506
@@ -46,8 +47,8 @@ def outs(lines, out):
     lines.append('N')
 
 
-def seq(lines, name, steps):
-    a = am.Adapter(tz_offset_s=PST)
+def seq(lines, name, steps, metric=False):
+    a = am.Adapter(tz_offset_s=PST, metric=metric)
     lines.append('SEQ ' + name)
     for i, st in enumerate(steps):
         now = T0 + i
@@ -95,17 +96,24 @@ def seq(lines, name, steps):
     lines.append('END')
 
 
-def main():
-    lines = []
-    for m in list(range(0, 400)) + list(range(400, 3000, 7)) + [160949, 160950, 300000]:
-        lines.append('D %d %d %d %d' % ((m,) + am.format_distance(m)))
+def encoders(lines, metric):
+    lines.append('U %d' % metric)
+    for m in list(range(0, 400)) + list(range(400, 3000, 7)) + [9999, 99949, 99950, 100499, 100500,
+                                                                160949, 160950, 300000]:
+        lines.append('D %d %d %d %d' % ((m,) + am.format_distance(m, metric)))
     for man in sorted(am.MANEUVERS) + [0, 7, 8, 11, 26]:      # v4: every mapped type, and unmapped ones
         for m in list(range(0, 700)) + list(range(700, 4000, 11)):
-            f = am.encode_115(man, m)
+            f = am.encode_115(man, m, metric)
             lines.append('E %d %d %s' % (man, m, f.hex().upper() if f else '-'))
-    for i, dm in enumerate([0, 10, 288, 289, 483, 999, 5000, 6422, 8120, 160949, 200000]):
+    for i, dm in enumerate([0, 10, 288, 289, 483, 999, 5000, 6422, 8120, 160949, 200000, 949, 950, 99950]):
         eta = T0 + 600 + i * 1931
-        lines.append('F %d %d %s' % (dm, eta, am.encode_506(dm, eta, PST).hex().upper()))
+        lines.append('F %d %d %s' % (dm, eta, am.encode_506(dm, eta, PST, metric=metric).hex().upper()))
+
+
+def main():
+    lines = []
+    encoders(lines, True)
+    encoders(lines, False)
 
     seq(lines, 'bench_apple', [
         {'NaviStatus': 0}, {'NaviStatus': 2}, {'NaviStatus': 0}, {'NaviStatus': 2},
@@ -125,6 +133,9 @@ def main():
                for i, d in enumerate(range(1500, -1, -37))]
     google += [{'NaviStatus': 0}]
     seq(lines, 'bench_google_countdown', google)
+    lines.append('U 1')
+    seq(lines, 'metric_google_countdown', google, metric=True)
+    lines.append('U 0')
     drive = [{'NaviStatus': 1, 'NaviDestinationName': 'Work', 'NaviDistanceToDestination': 9000,
               'NaviTimeToDestination': 900}, {'NaviManeuverType': 2, 'NaviRoadName': 'Main St'}]
     drive += [{'NaviRemainDistance': d} for d in range(2000, -1, -13)]
@@ -201,6 +212,9 @@ def main():
           {'NaviManeuverType': 25}, {'NaviRemainDistance': 30}, {'NaviManeuverType': 12}, {'NaviRemainDistance': 600},
           {'NaviRemainDistance': 10}, ('B', 0x115, '08000000000A00F0'), {'NaviStatus': 0}, 'T', 'T', 'T', 'T']
     seq(lines, 'v4_maneuvers', v4)
+    lines.append('U 1')
+    seq(lines, 'metric_v4_maneuvers', v4, metric=True)
+    lines.append('U 0')
     # v5: current + next maneuver (LIVE logs), at fractional times
     def at(t, x):
         return ('at', t, x)

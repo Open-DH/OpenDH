@@ -39,6 +39,25 @@ def test_distance():
     print('PASS distance rounding: engine NA rules, feet 0-40 in 10s, 50-900 in 50s, miles from 289 m')
 
 
+def test_distance_metric():
+    """Factory metric rounding (read from the factory navigation and run on a laptop): 0 metres, 1 km."""
+    f = lambda m: am.format_distance(m, metric=True)
+    assert f(0) == (0, 0, 0) and f(1) == (0, 5, 0) and f(7) == (0, 5, 0) and f(8) == (0, 10, 0)
+    assert f(10) == (0, 10, 0) and f(299) == (0, 290, 0) and f(300) == (0, 300, 0) and f(349) == (0, 300, 0)
+    assert f(350) == (0, 400, 0) and f(949) == (0, 900, 0) and f(950) == (1, 1, 0) and f(1049) == (1, 1, 0)
+    assert f(1050) == (1, 1, 1) and f(99949) == (1, 99, 9) and f(99950) == (1, 100, 0) and f(100500) == (1, 101, 0)
+    assert am.format_distance(1500) == (2, 0, 9)                               # miles unchanged by default
+    assert am.encode_115(2, 1500, metric=True) == bytes.fromhex('4300000C000110A5')   # far right, 1.5 km
+    assert am.encode_115(1, 300, metric=True) == bytes.fromhex('0D000024012C0070')    # near left, 300 m
+    assert am.encode_115(2, 1500) == bytes.fromhex('4300000C000020A9')                # 0.9 mi, as before
+    assert am.encode_506(12345, 0, 0, metric=True)[0] == 0x13 and am.encode_506(12345, 0, 0, metric=True)[5] == 12
+    assert am.encode_506(500, 0, 0, metric=True)[0] == 0x00 and am.encode_506(500, 0, 0, metric=True)[4:6] == b'\x01\xf4'
+    a = am.Adapter(metric=True)
+    out = a.update({'NaviStatus': 1, 'NaviManeuverType': 2, 'NaviRemainDistance': 2400}, 1000.0)
+    assert ('can', am.ID115, bytes.fromhex('4300000C000210A4')) in out
+    print('PASS metric rounding: 5/10 m, 10s to 290 m, 100s to 900 m, km with tenths from 950 m, whole km from 99.95 km')
+
+
 def matches(frame):
     return [m for m in range(0, 700) for t in am.MANEUVERS if am.encode_115(t, m) == frame]
 
@@ -407,4 +426,5 @@ if __name__ == '__main__':
     test_v52_frozen_feed_moving()
     test_v52_frozen_feed_parked()
     test_v52_clock_set_back()
+    test_distance_metric()
     print('ALL PASS')

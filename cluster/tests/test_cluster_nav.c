@@ -59,7 +59,9 @@ static void test_vectors(const char *path)
     want[0] = 0;
     while (fgets(line, sizeof(line), f)) {
         line[strcspn(line, "\n")] = 0;
-        if (line[0] == 'D' && line[1] == ' ') {
+        if (line[0] == 'U' && line[1] == ' ') {          /* units for the lines that follow */
+            cluster_nav_set_metric(atoi(line + 2));
+        } else if (line[0] == 'D' && line[1] == ' ') {
             long m, whole, ew;
             int unit, tenths, eu, et;
             sscanf(line + 2, "%ld %d %ld %d", &m, &eu, &ew, &et);
@@ -220,7 +222,26 @@ static void test_guard(void)
         f.kind = 3;
         CHECK(!cn_guard(&f), "unknown kind");
     }
-    printf("guard: allowed layouts pass, everything else refused\n");
+    {   /* units: km/m frames pass only in metric mode, miles/feet only in miles mode */
+        static const struct { const char *hex; unsigned id; int ok_mi, ok_km; } u[] = {
+            {"46000024000020A5", 0x115, 1, 0}, {"0D00000C012C3020", 0x115, 1, 0},
+            {"46000024000110A5", 0x115, 0, 1}, {"0D00000C01900072", 0x115, 0, 1},
+            {"2011210200050500", 0x506, 1, 0}, {"1511210200050500", 0x506, 0, 1},
+            {"0011210203840500", 0x506, 0, 1}, {"FFFFFF02FFFF0F00", 0x506, 1, 1},
+            {"08000000000A00F0", 0x115, 1, 1}, {"3011210200050500", 0x506, 0, 0}};
+        int metric;
+        for (metric = 0; metric <= 1; metric++) {
+            cluster_nav_set_metric(metric);
+            for (i = 0; i < sizeof(u) / sizeof(*u); i++) {
+                f.kind = CN_CAN; f.id = u[i].id; f.len = 8; f.key = 0;
+                for (j = 0; j < 8; j++) sscanf(u[i].hex + 2 * j, "%2hhx", &f.data[j]);
+                CHECK(cn_guard(&f) == (metric ? u[i].ok_km : u[i].ok_mi), "guard %s %03X %s",
+                      metric ? "km" : "mi", u[i].id, u[i].hex);
+            }
+        }
+        cluster_nav_set_metric(0);
+    }
+    printf("guard: allowed layouts pass, everything else refused, units by mode\n");
 }
 
 /* ---------------- threaded layer ---------------- */

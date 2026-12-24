@@ -95,6 +95,8 @@ NODEV(libusb_bulk_transfer, (libusb_device_handle *h, unsigned char e, unsigned 
 /* The instrument-cluster component, for tests that link main.c without cluster_nav.c: off. */
 W int cluster_nav_optin_present(void) { return 0; }
 W int cluster_nav_start(void) { return -1; }
+W int cluster_nav_units_file_metric(void) { return 0; }
+W void cluster_nav_set_metric(int metric) { }
 W void cluster_nav_push(const uint8_t *payload, uint32_t len) { }
 W void cluster_nav_session_end(void) { }
 W void cluster_nav_stop(void) { }

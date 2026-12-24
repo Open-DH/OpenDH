@@ -194,7 +194,7 @@ TESTS = [
     test("cluster: reference model", CLUSTER / "test_adapter_model.py"),
     test("cluster: adapter matches the model, threads, faults", CLUSTER / "test_cluster_nav.c", [SRC / "cluster_nav.c"], setup=cluster_setup),
     test("cluster: frontend hooks, off by default", CLUSTER / "hooks_test.c",
-         [p for p in ALL if p.name not in ("main.c", "cluster_nav.c")], runs=[(str(i),) for i in range(6)]),
+         [p for p in ALL if p.name not in ("main.c", "cluster_nav.c")], runs=[(str(i),) for i in range(9)]),
     test("cluster: AppNavi shim", CLUSTER / "shim_test.py"),
     test("whole frontend: start, single copy, stop", "host_smoke_test.py", ALL),
 ]
