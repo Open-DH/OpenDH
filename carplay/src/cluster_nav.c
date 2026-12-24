@@ -47,6 +47,13 @@
 #define BAR_SCALE_M 483
 #define UNIT_MI 2
 #define UNIT_FT 3
+#define UNIT_M 0    /* metric codes: read from the factory navigation, not seen on a cluster */
+#define UNIT_KM 1
+
+static int cn_metric;   /* 0 miles and feet, 1 km and metres; set before the threads start */
+
+void cluster_nav_set_metric(int metric) { cn_metric = metric ? 1 : 0; }
+int cluster_nav_metric(void) { return cn_metric; }
 
 static const uint8_t IDLE_115[8] = {0x08, 0, 0, 0, 0, 0x0A, 0, 0xF0};
 static const uint8_t CLR_123[8] = {0, 0, 0, 0xC0, 0xFF, 0xFF, 0x0F, 0x64};
@@ -239,6 +246,21 @@ int cn_parse(const char *json, size_t len, cn_msg_t *m)
 void cn_format_distance(long m, int *unit, long *whole, int *tenths)
 {
     if (m < 0) m = 0;
+    if (cn_metric) {   /* the factory navigation's metric rounding (adapter_model.format_distance) */
+        *tenths = 0;
+        if (m == 0) { *unit = UNIT_M; *whole = 0; return; }
+        if (m <= 7) { *unit = UNIT_M; *whole = 5; return; }
+        if (m <= 9) { *unit = UNIT_M; *whole = 10; return; }
+        if (m <= 299) { *unit = UNIT_M; *whole = m / 10 * 10; return; }
+        if (m <= 949) { *unit = UNIT_M; *whole = (m + 50) / 100 * 100; return; }
+        if (m <= 99949) {
+            long t = (m + 50) / 100;
+            *unit = UNIT_KM; *whole = t / 10; *tenths = (int)(t % 10);
+            return;
+        }
+        *unit = UNIT_KM; *whole = (m + 500) / 1000;
+        return;
+    }
     if (m == 0) { *unit = UNIT_FT; *whole = 0; *tenths = 0; return; }
     if (m <= 3) { *unit = UNIT_FT; *whole = 10; *tenths = 0; return; }
     if (m <= 15) { *unit = UNIT_FT; *whole = (long)(m * 3.28084 / 10) * 10; *tenths = 0; return; }
@@ -327,7 +349,7 @@ void cn_encode_506(long dest_m, long eta_epoch, uint8_t out[8])
     struct tm lt;
     time_t t = (time_t)eta_epoch;
     cn_format_distance(dest_m, &unit, &whole, &tenths);
-    if (unit != UNIT_MI) {
+    if (!cn_metric && unit != UNIT_MI) {
         unit = UNIT_MI;
         whole = 0;
         tenths = (int)((long)((dest_m * 0.000621 + 0.05) * 10) % 10);
@@ -701,10 +723,13 @@ int cn_guard(const cn_out_t *f)
             for (i = 0; i < N_MANEUVERS; i++)      /* a byte 0 / byte 3 pair from the table, nothing else */
                 if (d[3] == MANEUVERS[i].angle && (d[0] == MANEUVERS[i].far || d[0] == MANEUVERS[i].near)) ok = 1;
             if (!ok || d[1] || d[2]) return 0;
-            if (d[6] != 0x20 && d[6] != 0x30) return 0;
+            if (cn_metric ? (d[6] != 0x00 && d[6] != 0x10) : (d[6] != 0x20 && d[6] != 0x30)) return 0;
             return 1;
         }
-        if (f->id == 0x506) return !memcmp(d, CLR_506, 8) || ((d[0] >> 4) == UNIT_MI && d[6] == 0x05 && d[7] == 0);
+        if (f->id == 0x506) {
+            int unit_ok = cn_metric ? ((d[0] >> 4) == UNIT_M || (d[0] >> 4) == UNIT_KM) : (d[0] >> 4) == UNIT_MI;
+            return !memcmp(d, CLR_506, 8) || (unit_ok && d[6] == 0x05 && d[7] == 0);
+        }
         if (f->id == 0x123) return !memcmp(d, CLR_123, 7) && (d[7] <= 100 || d[7] == 0xFF);
         return 0;
     }
@@ -793,6 +818,16 @@ static void cn_log(const char *fmt, ...)
 }
 
 int cluster_nav_optin_present(void) { return access(CLUSTER_NAV_OPTIN, F_OK) == 0; }
+
+int cluster_nav_units_file_metric(void)
+{
+    char buf[16] = {0};
+    FILE *f = fopen(CLUSTER_NAV_UNITS, "r");
+    if (!f) return 0;
+    if (!fgets(buf, sizeof buf, f)) buf[0] = 0;
+    fclose(f);
+    return !strncmp(buf, "km", 2);
+}
 unsigned long cluster_nav_frames_sent(void) { return g_sent; }
 unsigned long cluster_nav_dropped(void) { return g_dropped; }
 

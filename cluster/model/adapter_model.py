@@ -61,6 +61,11 @@ case, and draws again with the next guidance message. In the drive logs, valid g
 for up to 115 s with no heading change (waiting at a light), and the only long silences with heading
 changes were a parked car whose phone kept the route open. `now` is a steady clock; the arrival time
 uses `wall` (a clock change cannot delay a clear any more).
+
+Metric (Adapter(metric=True)): km and metres in 0x115 and 0x506, for clusters set to km. Unit codes
+0 = metres, 1 = km, with the factory navigation's own rounding (format_distance). Read from the
+factory navigation software and run on a laptop; never seen on a metric cluster. The near-mode
+switch and the bar keep the same distances as in miles.
 """
 import json
 import math
@@ -70,6 +75,7 @@ ID115, ID123, ID506 = 0x115, 0x123, 0x506
 NEAR_M = 483            # 0.3 mi: the factory switches far -> near around a displayed 0.3 mi
 BAR_SCALE_M = 483       # bar 10 at 0.3 mi, 0 at the turn (test drive)
 UNIT_MI, UNIT_FT = 2, 3
+UNIT_M, UNIT_KM = 0, 1   # metric: read from the factory navigation, not seen on a cluster
 CLEAR_DELAY_S = 3       # NaviStatus 0 -> clear only if no route comes back within this
 FACTORY_HOLD_S = 5      # after a factory guidance frame on the bus, draw nothing for this long
 RECENT = 8
@@ -111,9 +117,24 @@ TP_CROSS_CLEAR = bytes([0x04, 0x9B, 0x03, 0xF0, 0x00, 0x00])
 TP_DEST_EMPTY = bytes([0x04, 0x9B, 0x04, 0xF4, 0x00, 0x00, 0x00])
 
 
-def format_distance(m):
-    """Engine NA rounding (cluster/PROTOCOL.md): -> (unit, whole, tenths)."""
+def format_distance(m, metric=False):
+    """Factory rounding (cluster/PROTOCOL.md): -> (unit, whole, tenths)."""
     m = max(0, int(round(m)))
+    if metric:
+        if m == 0:
+            return UNIT_M, 0, 0
+        if m <= 7:
+            return UNIT_M, 5, 0
+        if m <= 9:
+            return UNIT_M, 10, 0
+        if m <= 299:
+            return UNIT_M, m // 10 * 10, 0
+        if m <= 949:
+            return UNIT_M, (m + 50) // 100 * 100, 0
+        if m <= 99949:
+            t = (m + 50) // 100
+            return UNIT_KM, t // 10, t % 10
+        return UNIT_KM, (m + 500) // 1000, 0
     if m == 0:
         return UNIT_FT, 0, 0
     if m <= 3:
@@ -132,12 +153,12 @@ def bar(m):
     return max(0, min(10, int(math.ceil(10.0 * m / BAR_SCALE_M))))
 
 
-def encode_115(maneuver, m):
+def encode_115(maneuver, m, metric=False):
     """0x115 for one maneuver at m metres, or None when the maneuver is not mapped."""
     if maneuver not in MANEUVERS:
         return None
     gen4, near, angle = MANEUVERS[maneuver]
-    unit, whole, tenths = format_distance(m)
+    unit, whole, tenths = format_distance(m, metric)
     if m > NEAR_M:
         return bytes([gen4, 0, 0, angle, whole >> 8, whole & 0xFF, unit << 4, 0xA0 | tenths])
     return bytes([near, 0, 0, angle, whole >> 8, whole & 0xFF, unit << 4, (bar(m) << 4) | tenths])
@@ -178,10 +199,10 @@ def parse(text):
     return json.loads(text, object_pairs_hook=first)
 
 
-def encode_506(dest_m, eta_epoch, tz_offset_s, bearing=0x02):
+def encode_506(dest_m, eta_epoch, tz_offset_s, bearing=0x02, metric=False):
     """0x506: destination distance + local ETA. bearing: no CarPlay source; 0x02 as last seen."""
-    unit, whole, tenths = format_distance(dest_m)
-    if unit != UNIT_MI:  # the factory 0x506 was only seen in miles; keep tenths of a mile
+    unit, whole, tenths = format_distance(dest_m, metric)
+    if not metric and unit != UNIT_MI:  # the factory 0x506 was only seen in miles; keep tenths of a mile
         unit, whole, tenths = UNIT_MI, 0, int((dest_m * 0.000621 + 0.05) * 10) % 10
     lt = time.gmtime(eta_epoch + tz_offset_s)
     return bytes([(unit << 4) | tenths, lt.tm_hour, lt.tm_min, bearing, whole >> 8, whole & 0xFF, 0x05, 0x00])
@@ -204,8 +225,9 @@ class Adapter(object):
     then clears once and stays silent until it ends.
     """
 
-    def __init__(self, tz_offset_s=0):
+    def __init__(self, tz_offset_s=0, metric=False):
         self.tz = tz_offset_s
+        self.metric = metric
         self.state = {}
         self.maneuver = None
         self.sent = {}          # key -> last bytes
@@ -411,7 +433,7 @@ class Adapter(object):
             return []
         out = []
         m = self.state.get('NaviRemainDistance')
-        f115 = encode_115(self.maneuver, m) if m is not None and not self.awaiting else None
+        f115 = encode_115(self.maneuver, m, self.metric) if m is not None and not self.awaiting else None
         if f115 is not None:
             self._emit(out, 'can123', 'can', encode_123(self.maneuver, m), ID123)
             self._emit(out, 'can115', 'can', f115, ID115)
@@ -421,7 +443,8 @@ class Adapter(object):
             self._emit(out, 'can115', 'can', IDLE_115, ID115)  # unmapped maneuver: no wrong arrow
         if 'NaviDistanceToDestination' in self.state and 'NaviTimeToDestination' in self.state:
             eta = now + self.wall_off + self.state['NaviTimeToDestination']
-            self._emit(out, 'can506', 'can', encode_506(self.state['NaviDistanceToDestination'], eta, self.tz), ID506)
+            self._emit(out, 'can506', 'can', encode_506(self.state['NaviDistanceToDestination'], eta, self.tz,
+                                                               metric=self.metric), ID506)
         if self.state.get('road') and (f115 is not None or self.sent.get('can115') in (None, IDLE_115)):
             self._emit(out, 'cross', 'tp', tp_cross(self.state['road']))   # v5: the road changes with its arrow
         if self.state.get('NaviDestinationName'):
