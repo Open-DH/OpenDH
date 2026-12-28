@@ -155,6 +155,64 @@ class TestHealth(Case):
         self.assertEqual(tree(self.root, skip=()), before)
 
 
+class TestRecoverAtRestart(Case):
+    """Repair's --at-restart: gdh recover used to refuse
+    outright whenever an overlay was mounted, even with nothing to repair --
+    the normal running state of the car. Mirrors rollback/uninstall's own
+    --at-restart: still refuses without the flag,
+    unchanged (test_health_allowed_with_overlay_mounted_but_writes_are_not,
+    above, keeps covering that)."""
+
+    def interrupt(self):
+        os.environ["GDH_FAULT"] = "verify"
+        try:
+            self.raises(FaultInjected, gdh, self.root, "install", self.pkg(), "--yes")
+        finally:
+            os.environ.pop("GDH_FAULT", None)
+        self.assertTrue(os.path.exists(self.root + GDH + "/journal.json"))
+
+    def test_nothing_interrupted_while_mounted_is_not_staged(self):
+        self.mount_overlay()
+        rc, out = gdh(self.root, "recover", "--at-restart")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.strip(), "nothing to recover")
+        self.assertIsNone(self.status()["staged"])
+
+    def test_interrupted_while_mounted_stages_instead_of_refusing(self):
+        self.interrupt()
+        self.mount_overlay()
+        rc, out = gdh(self.root, "recover", "--at-restart")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("restart the unit", out)
+        self.assertEqual(self.status()["staged"]["action"], "recover")
+        self.assertTrue(os.path.exists(self.root + GDH + "/journal.json"), "nothing has run yet")
+
+    def test_pressed_twice_while_staged_is_idempotent(self):
+        self.interrupt()
+        self.mount_overlay()
+        self.ok("recover", "--at-restart")
+        rc, out = gdh(self.root, "recover", "--at-restart")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("restart the unit", out)
+
+    def test_staged_repair_applies_at_the_next_boot(self):
+        self.interrupt()
+        self.mount_overlay()
+        self.ok("recover", "--at-restart")
+        self.mount_overlay(False)
+        # EXIT_RECOVERED (5): the staged repair gave `gdh boot` something real
+        # to finish, the same code a plain unstaged recovery already returns.
+        rc, out = gdh(self.root, "boot")
+        self.assertEqual(rc, 5, out)
+        self.assertIn("staged for Repair", out)
+        self.assertIsNone(self.status()["staged"])
+        self.assertFalse(os.path.exists(self.root + GDH + "/journal.json"))
+
+    def test_without_at_restart_still_refuses_while_mounted(self):
+        self.mount_overlay()
+        self.fails(2, "overlay is mounted", "recover")
+
+
 class TestUpdate(Case):
     def drive(self, *bundles):
         for i, b in enumerate(bundles):

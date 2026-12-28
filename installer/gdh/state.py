@@ -8,11 +8,18 @@ Backups are keyed by the absolute path with "/" replaced by "%2F" (policy.py for
 """
 import binascii
 import errno
-import fcntl
 import glob
 import os
 import shutil
 import stat
+
+try:
+    import fcntl
+    _HAVE_FCNTL = True
+except ImportError:  # fcntl is POSIX-only; native Windows has no such module.
+    fcntl = None
+    _HAVE_FCNTL = False
+    import msvcrt
 
 from .errors import Refused, VerifyFailure
 from .sha import sha256_file
@@ -30,6 +37,18 @@ def unkey(key):
 
 
 def fsync_dir(path):
+    """Publish a directory's own entries (a create, rename or unlink inside it).
+
+    Native Windows has no portable way to do this: CreateFile needs the
+    FILE_FLAG_BACKUP_SEMANTICS flag to open a directory handle at all, which
+    Python's os.open() has no way to pass, so plain os.open(path, O_RDONLY)
+    raises PermissionError there. NTFS journals its own metadata (renames,
+    unlinks, directory entries) ahead of the write, so the directory entry
+    survives a crash without an explicit fsync; only the file's own content
+    needs the fsync this module already does before the rename.
+    """
+    if not _HAVE_FCNTL:
+        return
     fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -179,7 +198,15 @@ class _StoreLock(object):
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         self.fh = os.fdopen(os.open(path, flags, 0o600), "r+")
         try:
-            fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if _HAVE_FCNTL:
+                fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                # Current position is 0 right after fdopen/open above; lock a
+                # fixed 1-byte region there. Windows byte-range locks are
+                # mandatory but only against *other* handles, so this
+                # process's own later seek/truncate/write on the same handle
+                # is unaffected.
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
         except (IOError, OSError):
             owner = ""
             try:
@@ -193,7 +220,10 @@ class _StoreLock(object):
             self.fh = None
             raise Refused("another gdh operation is in progress%s; retry after it finishes"
                           % owner, "busy")
-        fcntl.fcntl(self.fh.fileno(), fcntl.F_SETFD, fcntl.FD_CLOEXEC)
+        if _HAVE_FCNTL:
+            fcntl.fcntl(self.fh.fileno(), fcntl.F_SETFD, fcntl.FD_CLOEXEC)
+        # else: Python 3 file descriptors are non-inheritable by default
+        # (PEP 446) on every platform, so no FD_CLOEXEC equivalent is needed.
         self.fh.seek(0)
         self.fh.truncate()
         self.fh.write("%d %s\n" % (os.getpid(), stamp()))
@@ -204,7 +234,13 @@ class _StoreLock(object):
     def __exit__(self, exc_type, exc, tb):
         if self.fh is not None:
             try:
-                fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+                if _HAVE_FCNTL:
+                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+                else:
+                    # Writes since __enter__ moved the position; the locked
+                    # region is the first byte.
+                    self.fh.seek(0)
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
             finally:
                 self.fh.close()
                 self.fh = None
