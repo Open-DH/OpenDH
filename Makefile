@@ -35,7 +35,7 @@ SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-s
 SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
 SS_PROFILES := river aurora topo space
 
-.PHONY: all carplay screensavers cluster-shim help doctor host-test installer-test emulator-test emulator-test-screensavers docs-check check-abi clean
+.PHONY: all carplay screensavers cluster-shim help doctor host-test installer-test installer-applet installer-applet-test emulator-test emulator-test-screensavers docs-check check-abi clean
 all: carplay screensavers
 carplay: $(APP)
 screensavers: $(SAVERS)
@@ -43,9 +43,11 @@ screensavers: $(SAVERS)
 help:
 	@echo "make host-test                      unit tests on this computer"
 	@echo "make installer-test                 only the installer's unit tests"
+	@echo "make installer-applet-test          installer applet core tests (host compiler)"
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
 	@echo "make            OPENDH_DEVKIT=DIR   build everything for the head unit into $(BUILD)/"
 	@echo "make carplay | screensavers         build one of the two"
+	@echo "make installer-applet OPENDH_DEVKIT=DIR  build the installer applet into $(BUILD)/installer"
 	@echo "make cluster-shim                   the AppNavi library of cluster/, not part of the default build"
 	@echo "make check-abi  OPENDH_DEVKIT=DIR   build, then check it against the head unit's ABI"
 	@echo "make emulator-test OPENDH_DEVKIT=DIR  build, then the CarPlay suite in the DevKit's emulator"
@@ -55,11 +57,17 @@ help:
 doctor:
 	@OPENDH_CC='$(OPENDH_CC)' OPENDH_DEVKIT='$(OPENDH_DEVKIT)' $(PYTHON) tools/doctor.py
 
-host-test: installer-test
+host-test: installer-test installer-applet-test
 	$(PYTHON) carplay/tests/run.py
 
 installer-test:
 	$(PYTHON) installer/tests/run_all.py
+
+installer-applet: | $(BUILD)/toolchain.ok
+	$(MAKE) -C installer/applet OUT='$(abspath $(BUILD))' OPENDH_CC='$(OPENDH_CC)'
+
+installer-applet-test:
+	$(MAKE) -C installer/applet test OUT='$(BUILD)/installer-applet-test'
 
 # Stops before the first compile when there is no usable target compiler.
 $(BUILD)/toolchain.ok:
@@ -117,9 +125,9 @@ $(BUILD)/cluster/$(ENGINE): cluster/shim/cnshim.c | $(BUILD)/toolchain.ok
 docs-check:
 	$(PYTHON) tools/check_docs.py
 
-check-abi: $(APP) $(SAVERS)
+check-abi: $(APP) $(SAVERS) installer-applet
 	@test -n '$(GENESISCTL)' || { echo "check-abi needs OPENDH_DEVKIT=DIR"; exit 2; }
-	'$(GENESISCTL)' sdk check $(APP) $(SAVERS)
+	'$(GENESISCTL)' sdk check $(APP) $(SAVERS) $(BUILD)/installer
 
 # Needs the DevKit's emulator, prepared once with your own firmware files.
 emulator-test: $(APP)

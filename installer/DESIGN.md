@@ -98,8 +98,9 @@ only: nothing on it is executed and nothing is written to it.
    next start, before anything is mounted.
 
 Progress, result and a plain sentence for each failure go to `update-status.json`, for a
-screen that shows them. **That screen does not exist yet.** An update cut off by a restart
-gets its result at the next start: installed, or "The update was interrupted".
+screen that shows them. The [on-device applet](applet/README.md) is source for that
+screen; it is not installed or tested on a car. An update cut off by a restart gets its
+result at the next start: installed, or "The update was interrupted".
 
 An older version is refused unless asked for, and never below the oldest one that the
 installed version says it can go back to.
@@ -127,12 +128,15 @@ mounted screen also stays. That is an open item.
 
 Everything below is **simulated**. No car was involved.
 
-**Unit tests** (in `tests/`): 140 pass on Python 3 and on the head unit's
-Python 2.6. They stop the installer at every named
+**Unit tests** (in `tests/`): 155 pass on Python 3 and on the head unit's Python 2.6.4, run on a
+computer from a copy of its root image. They stop the installer at every named
 step of an install and an upgrade and compare the whole tree afterwards.
 
-**Emulator:** the unit's own kernel and factory software in QEMU. All 48 scenarios passed
-on this code, each at the first try, in one run:
+**Emulator:** the unit's own kernel and factory software in QEMU. All 48 scenarios passed, each
+at the first try, in one run on an earlier version of this code. The mount-aware `check` and
+`recover --at-restart` came later; they are covered by the unit tests and by separate applet runs,
+not by a repeat of the 48. Windows file locking also came later; only a unit test with a stand-in
+for the Windows call covers it here:
 
 | Group | Covered |
 |---|---|
@@ -154,6 +158,10 @@ sticks, clean copies of the disk), and that part belongs in the DevKit, next to 
 emulator. The scenarios can then live here and run through the DevKit, as the CarPlay ones
 do.
 
+**Applet:** the C core passes its host checks. Before its import here, the same code ran in the
+private emulator harness with the real `gdh`: install, update, roll back, repair and remove through
+its own buttons, across restarts. It has not run with OpenGL ES or on a car.
+
 A simulated power cut loses what the kernel had not written yet. It says nothing about the
 cache inside the car's storage, a half-written sector or a sagging supply.
 
@@ -170,13 +178,14 @@ In this order. None has been done.
 | 5 | Do the factory `su` and Python 2.6 behave as in the emulator? | One `su` fault was found only there |
 | 6 | How long do an install and a health check take on the Atom? | Time limits that are too short would undo good updates |
 | 7 | Do the factory screens look right with a changed one, on the real graphics chip? | A running program is not yet a usable screen |
+| 8 | Does the applet work with the unit's display, input and drive mount? | It has run in an emulator only |
 
 ## Not solved
 
 - **First installation.** The root part and the start-up entry must be there first. How
   they get there is not part of this folder. There is no removal for them either.
-- **No screen** to start an update and show its progress.
-- **No release key**, and no decision on who keeps it and how.
+- **No release key yet.** The project has a policy for one offline release key and local
+  trust anchors, but no production key or release signature exists in this repository.
 - **Health checks are only as good as each package's own.** CarPlay does not have one yet.
 - **No profile is proven** on a car.
 

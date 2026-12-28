@@ -85,7 +85,7 @@ def run_gate(store, opts, b):
     for c in m["components"]:
         extra += list(deps_exact(c).keys()) + list(c.get("deps", {}).get("behaviour", []))
     paths = probe_mod.profile_paths(m["profiles"], extra)
-    pr = probe_mod.probe(store.root, paths)
+    pr = trusted_probe(store, paths)
     res = gate.evaluate(m["profiles"], m["components"], pr, opts.allow_unproven)
     return pr, res
 
@@ -174,28 +174,83 @@ def confirm(opts):
         raise Refused("not confirmed")
 
 
-def require_unmounted(store):
-    """A maintenance boot must expose the factory preimages before any write."""
+def mounted_overlay_targets(store):
+    """The factory UI mount points actually active right now, by /proc/mounts."""
+    targets = []
     try:
         with open(store.h("/proc/mounts")) as mounts:
             for entry in mounts:
                 fields = entry.split()
                 if len(fields) > 1 and fields[1].startswith(ALLOWED_OVERLAY_PREFIXES):
-                    raise Refused("factory UI overlay is mounted; reboot into maintenance mode first",
-                                  "overlay-mounted")
+                    targets.append(fields[1])
     except IOError:
         if store.root in ("", "/"):
             raise Refused("cannot verify factory UI mounts; no changes made")
+    return targets
+
+
+def require_unmounted(store):
+    """A maintenance boot must expose the factory preimages before any write."""
+    if mounted_overlay_targets(store):
+        raise Refused("factory UI overlay is mounted; reboot into maintenance mode first",
+                      "overlay-mounted")
 
 
 def overlay_is_mounted(store):
-    try:
-        require_unmounted(store)
-    except Refused as e:
-        if e.reason != "overlay-mounted":
-            raise
-        return True
-    return False
+    return bool(mounted_overlay_targets(store))
+
+
+def trusted_probe(store, paths):
+    """Like probe.probe(), but for a path currently hidden behind one of gdh's
+    own factory UI overlays, substitute the one fact a live read cannot
+    currently supply: the stock hash recorded when that overlay was applied,
+    which only ever happens unmounted (see require_unmounted() in cmd_install
+    and run_staged()'s install action, the only writers of state.json's
+    `overlays` records).
+
+    This is the single place `gdh check`'s and `gdh install`'s strict gate
+    gets its file readings, so it is what makes a second, later `check`
+    correct once anything is installed and the car has rebooted (the normal
+    running state) -- gdh update's own deferred-to-boot gate benefits too,
+    unchanged, since cmd_boot's run_staged always runs before any overlay is
+    mounted.
+
+    The substitution requires two independently-recorded facts to agree, not
+    one: state.json's own overlay record for the path (written when the
+    overlay was applied) AND the separate factory snapshot index every
+    install writes before touching anything (factory_add(), used for
+    uninstall/recover and unrelated to overlays). A path is left with no
+    reading at all -- the same as a file that does not exist -- whenever
+    either is missing, the two disagree, or the live mounted content no
+    longer matches the recorded result hash (the overlay, one of the two
+    records, or the mount itself was tampered with or is stale), or the mount
+    is not one gdh recognises at all (an unexpected mount). The gate's own
+    "missing reading" / "no profile matches" handling then refuses, exactly
+    as it does for any other unreadable fingerprinted path; nothing here can
+    turn an unverifiable path into an accepted one.
+    """
+    mounted = mounted_overlay_targets(store)
+    pr = probe_mod.probe(store.root, paths)
+    if not mounted:
+        return pr
+    known = {}
+    for c in (store.read_state() or {}).get("components", {}).values():
+        known.update(c.get("overlays", {}))
+    factory_paths = store.factory_index()["paths"]
+    for t in mounted:
+        if t not in pr["hashes"]:
+            continue
+        ov = known.get(t)
+        fidx = factory_paths.get(t)
+        trusted = False
+        if (ov is not None and fidx is not None and fidx.get("copy")
+                and fidx.get("hash") == ov.get("stock_sha256")):
+            try:
+                trusted = store.file_hash(t) == ov.get("result_sha256")
+            except Refused:
+                trusted = False
+        pr["hashes"][t] = ov["stock_sha256"] if trusted else None
+    return pr
 
 
 def cmd_install(store, opts, args):
@@ -283,6 +338,19 @@ def status_path(store, opts):
 
 
 def cmd_recover(store, opts, args):
+    """`--at-restart` (and only then) is handled entirely here, before main()'s
+    generic mutating dispatch would otherwise refuse outright while mounted: see
+    the special case in main() below. The non-staged path is unchanged and still
+    runs inside that dispatch's own require_unmounted()/lock()."""
+    if opts.at_restart and overlay_is_mounted(store):
+        if store.journal() is None:
+            out("nothing to recover")
+            return EXIT_OK
+        with store.lock():
+            update_mod.stage(store, "recover", force=bool(opts.force))
+        out("the interrupted transaction will be finished or undone at the next "
+            "start; restart the unit")
+        return EXIT_OK
     result = txn.recover(store, force=opts.force)
     update_mod.close_interrupted(store, status_path(store, opts), out)
     if result == "abandoned":
@@ -456,7 +524,22 @@ def cmd_boot(store, opts, args):
         if store.journal() is not None:
             raise Refused("an interrupted transaction is present", "interrupted")
         return Refused.code if start_hooks(store) else EXIT_OK
+    # Read before recovering: a full rollback of a first-time install restores
+    # .gdh to its pre-install (nothing-installed) state, which wipes staged.json
+    # as a side effect of that restore -- reading it after txn.recover() would
+    # always see it already gone.
+    staged = update_mod.read_staged(store)
+    was_staged_recover = staged is not None and staged.get("action") == "recover"
     changed = txn.recover(store) is True
+    if was_staged_recover:
+        # txn.recover() just above already runs unconditionally, staged or not
+        # (gdh boot always finishes/undoes an interrupted transaction before
+        # anything is mounted); run_staged() below is never reached for this
+        # action, so consume the request here instead of leaving it behind.
+        update_mod.clear_staged(store)
+        if changed:
+            out("the interrupted transaction staged for Repair was finished or "
+                "undone by the normal boot-time recovery")
     update_mod.close_interrupted(store, status_path(store, opts), out)
     state = store.read_state()
     pending = state and state.get("pending")
@@ -703,7 +786,7 @@ def build_parser():
     p.add_option("--start-hooks", action="store_true", default=False,
                  help="boot: start installed boot/autostart hooks (no recovery)")
     p.add_option("--at-restart", action="store_true", default=False,
-                 help="uninstall/rollback: if an overlay is mounted, do it at the next start")
+                 help="uninstall/rollback/recover: if an overlay is mounted, do it at the next start")
     p.add_option("--status-file", help="update: where to write progress (default .gdh/logs)")
     p.add_option("--allow-root", action="store_true", default=False,
                  help="DEVELOPMENT ONLY: allow a mutating command as root")
@@ -729,7 +812,7 @@ def main(argv=None):
             err("gdh: development overrides require a fake root")
             return Refused.code
     if cmd in ("install", "uninstall", "rollback", "recover", "update", "boot", "health",
-               "confirm") and os.geteuid() == 0 \
+               "confirm") and getattr(os, "geteuid", lambda: -1)() == 0 \
             and not opts.allow_root:
         err("gdh: refusing to run a mutating command as root; run as the target owner "
             "(meego), or pass --allow-root for a fake-root test")
@@ -745,6 +828,11 @@ def main(argv=None):
                 out("nothing is installed; nothing to do")   # leave no trace
                 return EXIT_OK
             if mutating:
+                # recover --at-restart while mounted stages instead of refusing,
+                # the same allowance rollback/uninstall already have; cmd_recover
+                # handles that case (and its own locking) entirely by itself.
+                if cmd == "recover" and opts.at_restart and overlay_is_mounted(store):
+                    return cmd_recover(store, opts, args[1:])
                 # These only read the installed files or update bookkeeping, and
                 # run after the boot guard has mounted the overlays.
                 live = cmd in ("health", "confirm") or (cmd == "boot" and opts.start_hooks)

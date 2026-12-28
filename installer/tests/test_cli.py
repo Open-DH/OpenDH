@@ -7,8 +7,8 @@ import subprocess
 import sys
 import unittest
 
-from common import (HERE, INSTALLER, KERNEL, KEYS, QML, RootCase, build, gdh, make_spec, profile, run, sha, signer,
-                    write)
+from common import (HERE, INSTALLER, KERNEL, KEYS, OVERLAY_RESULT, QML, RootCase, STOCK_QML, build, gdh, make_spec,
+                    profile, run, sha, signer, write)
 from gdh import bundle as B, cli
 from gdh.util import dumps, loads
 
@@ -244,10 +244,85 @@ class TestHostTools(RootCase):
             return
         p = subprocess.Popen([sys.executable, os.path.join(INSTALLER, "bin", "gdh"), "--version"],
                              stdout=subprocess.PIPE)
-        self.assertIn(b"gdh 0.2.0", p.communicate()[0])
+        self.assertIn(b"gdh 0.2.1", p.communicate()[0])
         first = open(os.path.join(INSTALLER, "bin", "gdh")).readline()
         self.assertEqual(first.strip(), "#!/usr/bin/env python")
         self.assertTrue(os.access(os.path.join(INSTALLER, "bin", "gdh"), os.X_OK))
+
+
+class TestCheckUnderMountedOverlay(RootCase):
+    """`gdh check` while a factory UI overlay is mounted -- the normal running
+    state of the car from the first reboot after any install onward. A live
+    probe of an overlaid path reads the overlay's bytes, not the stock bytes
+    the embedded profile was built against, so cmd_check must substitute the
+    recorded stock hash for such a path -- but only when it can be trusted --
+    rather than either always refusing (the old bug) or always accepting
+    (which would defeat the gate). These tests have no real mount namespace:
+    `_mount` simulates what a real bind mount makes visible, the same way
+    test_txn.py's test_mounted_factory_overlay_blocks_mutators does."""
+
+    def _mount(self, content=OVERLAY_RESULT):
+        write(self.root, "/proc/mounts", ("fixture %s ext4 rw 0 0\n" % QML).encode("ascii"))
+        write(self.root, QML, content)
+
+    def test_check_matches_a_compatible_update_while_mounted(self):
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        self._mount()
+        rc, out = gdh(self.root, "check", self.bundle(version="0.2.0", content_tag="b"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("check OK", out)
+        self.assertIn("READY", out)
+
+    def test_check_refuses_when_the_mounted_overlay_content_is_tampered(self):
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        self._mount(content=b"not what gdh installed\n")
+        rc, out = gdh(self.root, "check", self.bundle(version="0.2.0", content_tag="b"))
+        self.assertEqual(rc, 4, out)
+        self.assertIn("no embedded profile matches", out)
+
+    def test_check_refuses_for_an_unexpected_mount_nothing_installed(self):
+        self._mount(content=b"some other project's content\n")
+        rc, out = gdh(self.root, "check", self.bundle())
+        self.assertEqual(rc, 4, out)
+        self.assertIn("no embedded profile matches", out)
+
+    def test_check_refuses_when_the_overlay_state_record_is_missing(self):
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        self._mount()
+        state_path = self.root + GDH + "/state.json"
+        state = loads(rd(state_path))
+        state["components"]["alpha"]["overlays"] = {}
+        write("", state_path, dumps(state))
+        rc, out = gdh(self.root, "check", self.bundle(version="0.2.0", content_tag="b"))
+        self.assertEqual(rc, 4, out)
+        self.assertIn("no embedded profile matches", out)
+
+    def test_check_refuses_when_the_factory_snapshot_disagrees_with_state(self):
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        self._mount()
+        fpath = self.root + GDH + "/factory/index.json"
+        findex = loads(rd(fpath))
+        findex["paths"][QML]["hash"] = sha(b"a forged stock hash claim\n")
+        write("", fpath, dumps(findex))
+        rc, out = gdh(self.root, "check", self.bundle(version="0.2.0", content_tag="b"))
+        self.assertEqual(rc, 4, out)
+        self.assertIn("no embedded profile matches", out)
+
+    def test_check_refuses_on_the_wrong_firmware_while_mounted(self):
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        self._mount()
+        write(self.root, "/proc/sys/kernel/osrelease", b"2.6.37-other-build\n")
+        rc, out = gdh(self.root, "check", self.bundle(version="0.2.0", content_tag="b"))
+        self.assertEqual(rc, 4, out)
+        self.assertIn("no embedded profile matches", out)
+
+    def test_install_and_update_are_unaffected_by_trusted_probe(self):
+        """cmd_install and gdh update's own gate (run_staged, before any mount
+        exists) never see a mounted overlay, so trusted_probe is a pass-through
+        for them -- unchanged from before this change."""
+        self.assertEqual(gdh(self.root, "install", self.bundle(), "--yes")[0], 0)
+        rc, out = gdh(self.root, "install", self.bundle(version="0.2.0", content_tag="b"), "--yes")
+        self.assertEqual(rc, 0, out)
 
 
 if __name__ == "__main__":

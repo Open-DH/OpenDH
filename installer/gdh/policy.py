@@ -6,6 +6,10 @@ import re
 from .errors import Refused
 
 ALLOWED_PREFIXES = ("/home/meego/", "/app/data/")
+# The first-install bootstrap owns the fixed installer core and its staging
+# directory.  Bundle-installed apps live in /home/meego/opendh/apps, which stays
+# writable.
+RESERVED_PREFIXES = ("/home/meego/opendh/gdh", "/home/meego/opendh/stage")
 # Overlays are factory-UI patches only. A future UI area needs an explicit policy change.
 ALLOWED_OVERLAY_PREFIXES = ("/app/share/AppHomeMenu/qml/",)
 STATE_DIR = "/home/meego/.gdh"          # the installer's own state; never a dst
@@ -42,6 +46,11 @@ def check_dst(path):
         return err
     if path == STATE_DIR or path.startswith(STATE_DIR + "/"):
         return "dst inside installer state dir: %r" % (path,)
+    if path == "/home/meego/opendh":
+        return "dst reserved for the first-install bootstrap: %r" % (path,)
+    for pre in RESERVED_PREFIXES:
+        if path == pre or path.startswith(pre + "/"):
+            return "dst reserved for the first-install bootstrap: %r" % (path,)
     if path.startswith(HOME) and "/" not in path[len(HOME):]:
         # The factory software reads, and some of it runs, files placed here.
         return "dst directly in %s, which is reserved for the factory; use a folder: %r" % (HOME, path)

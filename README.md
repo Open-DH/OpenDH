@@ -11,10 +11,13 @@ main component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA 
 adapter, with optional turn guidance on the factory cluster and HUD. There are also four screensavers.
 Everything works beside the factory software, not instead of it.
 
-**This is source to read, build and test.** The [installer](installer/README.md) is here as
-source for design review. It has never run on a car, and there is no package and no supported
-way to put anything on a car from here. Read
+**This is source to read, build and test.** The [installer core](installer/README.md) and
+its [on-device applet](installer/applet/README.md) are here as source for design review.
+Neither has run on a car; both have host checks and earlier emulator runs only. There is no
+package, no release key and no supported way to put anything on a car from here. Read
 [Compatibility and limits](docs/COMPATIBILITY.md) before drawing conclusions about your car.
+This is a **source-first** release: the project is preparing source, tests and build
+instructions, not prebuilt consumer installation media.
 
 ## Start here
 
@@ -25,6 +28,7 @@ way to put anything on a car from here. Read
 | Understand the screensavers | [Screensavers](screensavers/README.md) |
 | Understand the cluster and HUD guidance | [Cluster and HUD](cluster/README.md) |
 | Review how installing, updating and rolling back would work | [Installer design](installer/DESIGN.md) |
+| Review the on-device USB update applet | [Installer applet](installer/applet/README.md) |
 | Compile it | [Building](BUILDING.md) |
 | Run the tests, with no hardware | [Testing](docs/TESTING.md) |
 | Look up a symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
@@ -43,7 +47,7 @@ make host-test      # a C compiler and Python 3.8+ are enough
 | `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver and cluster tests |
 | `screensavers/` | Space, River, Aurora and Topo: source, shaders, tests |
 | `cluster/` | Cluster and HUD guidance: reference model, the library for the factory navigation, tests. Off by default |
-| `installer/` | Signed packages, updates from USB, rollback: source, unit tests, design. For review |
+| `installer/` | Signed packages, updates from USB, rollback, and the on-device update applet: source, tests, design. For review |
 | `tools/`, `Makefile`, `ci/` | Build entry point, dependency check, sample CI job |
 
 The iPhone talks to the adapter, and the adapter does the CarPlay protocol. OpenDH does not
@@ -63,7 +67,7 @@ with your own i686 / glibc 2.15 toolchain.
 | Host tests | Run here, no hardware |
 | Compiles for the head unit | Yes, with the DevKit's compiler |
 | Runs in the emulator | CarPlay: yes, with a simulated adapter and phone, all 20 checks pass. [Screensavers](docs/COMPATIBILITY.md#screensavers) |
-| Installer | Unit tests and an emulator only, [details](installer/DESIGN.md#what-was-tested). Never on a car |
+| Installer | Core and applet: unit tests here, emulator runs from a private harness. [Details](installer/DESIGN.md#what-was-tested). Never on a car |
 | Used on a real car | A close ancestor of the CarPlay source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
 | Other cars and regions | Unknown |
 
@@ -74,6 +78,7 @@ Copyright 2026 OpenDH Contributors.
 | Part | License |
 |---|---|
 | Code: every file, unless it says otherwise | [MPL-2.0](LICENSE) |
+| App Kit files built into the installer applet (`installer/applet/shared/`) | [Apache-2.0](LICENSES/Apache-2.0.txt) or [MIT](LICENSES/MIT.txt), your choice |
 | Documentation | [CC BY 4.0](LICENSES/CC-BY-4.0.txt); code samples inside it are MPL-2.0 |
 | OpenDH name and logo | Not licensed: [names and logos](TRADEMARKS.md) |
 | Material from others | [Third-party notices](THIRD_PARTY_NOTICES.md) |
