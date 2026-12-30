@@ -18,8 +18,11 @@ Change nothing while driving. This is for your own parked car.
 ## Steps
 
 1. Give the computer's wired port the address above.
-2. Open the factory's Engineering mode and its **Auto Test** screen.
-3. Press **U-Debug: ENABLE**.
+2. Open Engineering mode (US-market head unit): press and hold **BlueLink + Menu + Track ▲**
+   together for about two seconds. BlueLink is the **B** button under the large knob. Enter the
+   PIN **0428** for full engineering mode, then tap **Auto Test**. Other markets may use other
+   buttons; they have not been tried.
+3. Next to **U-Debug**, press **ENABLE**.
 4. Plug the adapter into the head unit's front USB port, or unplug it and plug it in again,
    and connect it to the computer with a network cable.
 5. On the computer, `ping 100.1.1.100`.
@@ -45,5 +48,6 @@ do not connect that link to a network you do not control.
 | What | Source |
 |---|---|
 | The MCS7830 adapter, both addresses and the Auto Test Agent | Measured in one US car, 2015 Genesis 9.2-inch head unit |
+| The buttons, the PIN and the way to Auto Test | Used on one US-market car |
 | That the adapter chip and U-Debug decide whether the address is set | Read in the factory programs of US software. Not tried in a car with U-Debug disabled |
 | Other regions, including the Middle East | **Not tried** |
