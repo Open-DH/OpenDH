@@ -32,7 +32,8 @@ these. If a test needs data, generate it. The one exception is the installer's t
 is public on purpose and refused on a real unit.
 
 **Working on a car** is outside this repository. Nothing here is an instruction to change a
-vehicle.
+vehicle. The one exception is the [network link](docs/NETWORK.md) note, which uses the factory's
+own engineering settings.
 
 ## License of your contribution
 

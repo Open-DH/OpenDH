@@ -32,6 +32,7 @@ instructions, not prebuilt consumer installation media.
 | Compile it | [Building](BUILDING.md) |
 | Run the tests, with no hardware | [Testing](docs/TESTING.md) |
 | Look up a symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
+| Connect a computer to the head unit | [Network link](docs/NETWORK.md) |
 | Change something | [Contributing](CONTRIBUTING.md) |
 
 ```sh
