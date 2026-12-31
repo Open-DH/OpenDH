@@ -44,6 +44,7 @@
 #include "keys.h"
 #include "keys_xtest.h"
 #include "mic.h"
+#include "echo_cancel.h"
 #include "mic_mix.h"
 #include "voice_out.h"
 #include "mic_clock.h"
@@ -82,6 +83,20 @@ static const char *opt_snapshot_log = "/home/meego/genesis_carplay/stall_snapsho
 #define DISPLAY_MM_DEFAULT_H 114
 static int  opt_screen_mm_w = -1, opt_screen_mm_h = -1;  /* -1 = not given on the CLI */
 static char g_boxsettings_json[256];
+static int opt_android_auto;
+/* --android-auto-off: put an adapter that an Android Auto session changed back to CarPlay only. */
+static int opt_android_auto_off;
+/* --settings-dir: the managed OpenDH layout keeps one settings folder per projection app.
+ * Without it the marker files are the installed ones. */
+static const char *opt_settings_dir;
+
+static const char *setting_path(char *buf, size_t n, const char *installed)
+{
+    const char *name = strrchr(installed, '/');
+    if (!opt_settings_dir || !name) return installed;
+    snprintf(buf, n, "%s%s", opt_settings_dir, name);
+    return buf;
+}
 
 static void display_mm_load(int *w, int *h)
 {
@@ -107,7 +122,9 @@ static void boxsettings_build(int w, int h)
 {
     snprintf(g_boxsettings_json, sizeof(g_boxsettings_json),
              "{\"mediaSound\":1,\"screenPhysicalW\":%d,\"screenPhysicalH\":%d,"
-             "\"drivePosition\":0,\"DashboardInfo\":5,\"GNSSCapability\":3}", w, h);
+             "\"drivePosition\":0,\"DashboardInfo\":5,\"GNSSCapability\":3%s}", w, h,
+             opt_android_auto ? ",\"androidAutoSizeW\":1280,\"androidAutoSizeH\":720,\"androidWorkMode\":1"
+             : opt_android_auto_off ? ",\"androidWorkMode\":0" : "");
 }
 static int  opt_audio_route = 0;           /* opt-in: select the amp input via MICOM */
 static int opt_native_source = 0;          /* explicit source selection, default off */
@@ -179,6 +196,7 @@ static int  opt_mic_test = 0;              /* capture-only microphone check (sec
 /* Microphone source: 0 = car mic via ML7213 (capture + uplink), 1 = the phone's
  * own microphone (adapter-side, no host capture), 2 = car mic with phone
  * fallback if the car capture never yields signal. */
+static int mic_override_rejected;
 static int  opt_mic_source = 0;
 /* Car-mic opt-in without touching launch files: if this file exists at start, use the
  * car microphone (hw:1,0,3) and hold MICOM mixing channel opt_mic_mix_ch open while
@@ -199,6 +217,16 @@ static int  opt_mic_mix_ch_arg = 0, opt_mic_gain_arg = 0;   /* given on the comm
  * output (voice_out.h) instead of the main output, which the open mixing channel mutes
  * (measured). Only in car-mic opt-in mode; "voice=main" in the file turns it off. */
 static int  opt_voice_tts = 1;
+/* Navigation prompts mixed over the music: off unless this file exists. No log shows that the
+ * adapter sends prompts apart from the music. */
+/* Call-only echo cancellation, off unless this file exists (car microphone only). */
+#ifndef ECHO_CANCEL_MARKER
+#define ECHO_CANCEL_MARKER "/home/meego/genesis_carplay/echo_cancel_enable"
+#endif
+#ifndef NAV_AUDIO_MARKER
+#define NAV_AUDIO_MARKER "/home/meego/genesis_carplay/nav_audio_enable"
+#endif
+static int  opt_nav_audio = 0;
 static int  g_voice_out_on = 0;         /* CarPlay voice output (decode 5) started */
 static int  opt_pcm_probe = 0;             /* enumerate PCM capabilities and exit      */
 static int  opt_mic_rate = 0, opt_mic_ch = 0;   /* capture format override (0 = default) */
@@ -844,6 +872,26 @@ static void voice_path_sync(void)
     voice_out_want(voice_out_wanted(on));
 }
 
+static void echo_call(int active)
+{
+    ec_stats s;
+    if (!ec_armed()) return;
+    if (!ec_call(active)) return;
+    if (active) return;
+    ec_get_stats(&s);
+    fprintf(stdout, "[echo] cancelled=%lu bypassed=%lu no_ref=%lu resyncs=%lu ref_ppm=%d mic_ppm=%d "
+            "ref_missing=%lu/%lu queued_ms(min/avg/max)=%d/%d/%d\n",
+            s.frames, s.bypassed, s.no_ref, s.resyncs, s.ref_ppm, s.mic_ppm,
+            s.missing, s.wanted, s.queued_min_ms, s.queued_avg_ms, s.queued_max_ms);
+}
+
+/* The call flag is re-read for every packet, so a path that clears it without telling
+ * the canceller can never leave Siri going through it. */
+static int echo_capture(int16_t *pcm, unsigned n, long avail)
+{
+    return g_call_on ? ec_capture(pcm, n, avail) : 0;
+}
+
 static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd)
 {
     fprintf(stdout, "[session] AUDIO_CMD decode=%u type=%u cmd=0x%02x (%s)\n",
@@ -855,16 +903,16 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
         if (!g_mic_input_supported)
             fprintf(stdout, "[focus] unsupported mic decode=%u; HU uplink disabled\n", decode_type);
         break;
-    case 0x04: g_call_on = 1; g_focus_changes++; fprintf(stdout, "[focus] CALL start\n"); break;
-    case 0x05: g_call_on = 0; g_focus_changes++; fprintf(stdout, "[focus] CALL end\n"); break;
+    case 0x04: g_call_on = 1; echo_call(1); g_focus_changes++; fprintf(stdout, "[focus] CALL start\n"); break;
+    case 0x05: g_call_on = 0; echo_call(0); g_focus_changes++; fprintf(stdout, "[focus] CALL end\n"); break;
     case 0x06: g_nav_on = 1;  g_focus_changes++; fprintf(stdout, "[focus] NAV prompt start\n"); break;
     case 0x07: g_nav_on = 0;  g_focus_changes++; fprintf(stdout, "[focus] NAV prompt end\n"); break;
     case 0x08: g_siri_on = 1; g_focus_changes++; fprintf(stdout, "[focus] SIRI start\n"); break;
     case 0x09: g_siri_on = 0; g_focus_changes++; fprintf(stdout, "[focus] SIRI end\n"); break;
     case 0x0A: g_media_on = 1; g_focus_changes++; fprintf(stdout, "[focus] MEDIA start\n"); break;
     case 0x0B: g_media_on = 0; g_focus_changes++; fprintf(stdout, "[focus] MEDIA stop\n"); break;
-    case 0x01: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 1; break;
-    case 0x02: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 0; break;
+    case 0x01: if (decode_type == CPC_AUDIO_16K && !(opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV)) g_voice_out_on = 1; break;
+    case 0x02: if (decode_type == CPC_AUDIO_16K && !(opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV)) g_voice_out_on = 0; break;
     case 0x0E: g_incoming_calls++; fprintf(stdout, "[focus] INCOMING CALL (%u)\n", g_incoming_calls); break;
     default: break;
     }
@@ -873,7 +921,7 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
      * PHONECALL_START can precede SIRI_STOP. */
     if (cmd == 0x04 || cmd == 0x05 || cmd == 0x08 || cmd == 0x09 || cmd == 0x03)
         mic_want((g_call_on || g_siri_on) && (opt_mic_source == 1 || g_mic_input_supported));
-    if (audio_type == CPC_AUDIO_TYPE_NAV) {
+    if (opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV) {
         if (cmd == 0x02 || cmd == 0x10) audio_duck(1.0f, 0.5f);   /* prompt over: music back */
         return;                         /* a 16 kHz prompt is not CarPlay voice */
     }
@@ -887,6 +935,8 @@ static void on_event(void *user, const cpc_event_t *ev)
     (void)user;
     switch (ev->type) {
     case CPC_EV_PLUGGED:
+        if (opt_android_auto && ev->len >= 8 && ev->a == CPC_PHONE_ANDROID_AUTO && ev->b <= 1)
+            fprintf(stdout, "[session] ANDROID AUTO transport=%s\n", ev->b ? "wireless" : "usb");
         g_ended = 0; g_phone_gone = 0;
         g_plugged = 1;
         fprintf(stdout, "[session] PHONE PLUGGED phoneType=%u wifi=%u\n", ev->a, ev->b);
@@ -895,7 +945,7 @@ static void on_event(void *user, const cpc_event_t *ev)
         if (ev->a == CPC_PHASE_CONNECTING) { g_phase7++; fprintf(stdout, "[session] PHASE 7 CONNECTING\n"); }
         else if (ev->a == CPC_PHASE_STREAMING) {
             g_phase8++; g_streaming = 1; g_ended = 0; g_phone_gone = 0;
-            fprintf(stdout, "[session] PHASE 8 STREAMING - CarPlay active\n");
+            fprintf(stdout, "[session] PHASE 8 STREAMING%s\n", opt_android_auto ? "" : " - CarPlay active");
         } else if (ev->a == CPC_PHASE_ENDED) {
             g_streaming = 0; g_plugged = 0; g_ended = 1; g_phone_gone = 1;
             pthread_mutex_lock(&g_source_session_lock);
@@ -905,6 +955,7 @@ static void on_event(void *user, const cpc_event_t *ev)
             fprintf(stdout, "[session] PHASE 0 ENDED\n");
             if (opt_cluster_nav > 0) cluster_nav_session_end();
             g_siri_on = g_call_on = 0;
+            echo_call(0);
             g_voice_out_on = 0;
             mic_want(0);
             voice_path_sync();
@@ -913,6 +964,7 @@ static void on_event(void *user, const cpc_event_t *ev)
     case CPC_EV_UNPLUGGED:
         g_streaming = 0; g_plugged = 0; g_ended = 1; g_phone_gone = 1;
         g_siri_on = g_call_on = 0;
+        echo_call(0);
         g_voice_out_on = 0;
         mic_want(0);
         voice_path_sync();
@@ -943,8 +995,10 @@ static void on_event(void *user, const cpc_event_t *ev)
             memcpy(&volume, ev->payload + 4, 4);
             memcpy(&seconds, ev->data, 4);
             fprintf(stdout, "[audio] adapter volume %.2f over %.2f s (type %u)\n", volume, seconds, ev->b);
-            if (opt_audio) audio_duck(volume, seconds);
-            break;
+            if (opt_nav_audio) {
+                if (opt_audio) audio_duck(volume, seconds);
+                break;
+            }
         }
         g_last_dt = ev->a;
         g_last_at = ev->b;
@@ -961,9 +1015,9 @@ static void on_event(void *user, const cpc_event_t *ev)
             g_voice_len = ev->data_len;
             g_voice_pkts++;
         }
-        if (opt_audio && ev->b == CPC_AUDIO_TYPE_NAV) {
+        if (opt_nav_audio && opt_audio && ev->b == CPC_AUDIO_TYPE_NAV) {
             audio_push_nav(ev->data, ev->data_len, ev->a);
-        } else if (opt_audio && ev->b == CPC_AUDIO_TYPE_MAIN) {
+        } else if (opt_audio && (ev->b == CPC_AUDIO_TYPE_MAIN || ev->b == CPC_AUDIO_TYPE_NAV)) {
             /* voice_out_push() refuses unless the voice output is open (car-microphone mode) */
             if (!(ev->a == CPC_AUDIO_16K && voice_out_push(ev->data, ev->data_len) == 0))
                 audio_push_format(ev->data, ev->data_len, ev->a, 1.0f);
@@ -1136,6 +1190,10 @@ static void ui_publish_state(void)
         FILE *sf = fopen("/tmp/genesis_carplay_state.tmp", "w");
         if (sf) {
         fprintf(sf, "pid=%d\n", (int)getpid());
+        fprintf(sf, "projection=%s\n", opt_android_auto ? "androidauto" : "carplay");
+        fprintf(sf, "mic_effective=%s\nmic_rejected=%d\n",
+                !opt_mic ? "Off" : opt_mic_source == 1 ? "Phone" :
+                opt_mic_source == 2 ? "Auto" : "Car", mic_override_rejected);
         fprintf(sf, "seq=%lu\n", ++st_seq);
         fprintf(sf, "hidden=%d\n", g_ui_hidden ? 1 : 0);
         fprintf(sf, "carplay=%s\n",
@@ -1191,6 +1249,7 @@ static void *ui_thread(void *arg)
         }
         ui_camera_watch();    /* camera dominates: check before promotion */
         if (show_request) owner_show();
+        keys_idle_loan_tick(); /* Apps must open with no adapter ever seen */
         ui_probe();           /* fresh X truth for every check below */
         ui_pump();
         ui_tick();
@@ -1354,7 +1413,10 @@ static void msleep_us(long us)
 static void parse_args(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--no-video")) opt_video = 0;
+        if (!strcmp(argv[i], "--android-auto")) opt_android_auto = 1;
+        else if (!strcmp(argv[i], "--android-auto-off")) opt_android_auto_off = 1;
+        else if (!strcmp(argv[i], "--settings-dir") && i + 1 < argc) opt_settings_dir = argv[++i];
+        else if (!strcmp(argv[i], "--no-video")) opt_video = 0;
         else if (!strcmp(argv[i], "--no-audio")) opt_audio = 0;
         else if (!strcmp(argv[i], "--no-touch")) opt_touch = 0;
         else if (!strcmp(argv[i], "--panel") && i + 2 < argc) { opt_panel_w = atoi(argv[++i]); opt_panel_h = atoi(argv[++i]); }
@@ -1568,6 +1630,7 @@ static int mic_car_optin_apply(const char *path)
     text[n] = 0;
     if (!why && memchr(text, 0, n)) why = "NUL byte in file";
     if (why || mic_car_optin_parse(text, &ch, &gain, &voice, &why)) {
+        mic_override_rejected = 1;
         fprintf(stdout, "[main] %s rejected (%s); launch arguments decide the microphone\n", path, why);
         return 0;
     }
@@ -1736,7 +1799,14 @@ int main(int argc, char **argv)
     g_x_default_handler = XSetErrorHandler(on_x_error);
 
     parse_args(argc, argv);
-    if (opt_mic) mic_car_optin_apply(MIC_CAR_OVERRIDE);
+    if (opt_android_auto && (opt_rw != 1280 || opt_rh != 720)) {
+        fprintf(stderr, "[main] Android Auto trial requires 1280x720\n");
+        return 1;
+    }
+    if (opt_mic) {
+        static char path[192];
+        mic_car_optin_apply(setting_path(path, sizeof(path), MIC_CAR_OVERRIDE));
+    }
     /* Boot, launcher and manual starts can race. /proc checks alone cannot
      * atomically reserve USB/X/audio ownership. Hold this fd for our lifetime;
      * FD_CLOEXEC prevents a decoder child retaining it after this app exits.
@@ -1888,6 +1958,15 @@ int main(int argc, char **argv)
             "plughw:0,1", "plughw:0,0", "hw:0,1", "hw:0,0", "plughw:1,0", NULL
         };
         int ok = 0;
+        char nav_path[192], echo_path[192];
+        opt_nav_audio = access(setting_path(nav_path, sizeof(nav_path), NAV_AUDIO_MARKER), F_OK) == 0;
+        if (opt_mic && opt_mic_source != 1 && ec_start(setting_path(echo_path, sizeof(echo_path), ECHO_CANCEL_MARKER), NULL) == 0) {
+            audio_written_tap = ec_reference_main;
+            voice_written_tap = ec_reference;
+            mic_capture_tap = echo_capture;
+        }
+        audio_nav_enable(opt_nav_audio);
+        fprintf(stdout, "[audio] navigation prompt mixing %s\n", opt_nav_audio ? "on" : "off (default)");
         if (strcmp(opt_audio_dev, "auto") != 0) ok = (audio_start(opt_audio_dev, 48000, 2) == 0);
         for (int i = 0; !ok && cands[i]; i++)
             ok = (audio_start(cands[i], 48000, 2) == 0);
@@ -2011,6 +2090,7 @@ int main(int argc, char **argv)
         cfg.width = (uint32_t)opt_rw;
         cfg.height = (uint32_t)opt_rh;
         cfg.fps = 60;
+        cfg.android_auto = opt_android_auto;
         cfg.boxsettings_json = g_boxsettings_json;   /* display size, see top of file */
 
         activity_session_reset(0);
@@ -2163,6 +2243,7 @@ int main(int argc, char **argv)
         mic_mix_want(0);
         g_mic_recording = 0;
         g_siri_on = g_call_on = 0;
+        echo_call(0);                       /* session dropped mid-call */
         g_mic_input_supported = 1;
         mic_phone_selected = 0;
         cpc_session_destroy(g_session);
@@ -2210,6 +2291,7 @@ shutdown:
         mic_set_active(0);
         mic_stop();
         voice_out_stop();
+        ec_stop();
         mic_mix_stop();
     }
     if (opt_audio_route) {

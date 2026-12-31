@@ -146,11 +146,12 @@ def saver(title, sources):
 
 
 WORK = object()          # replaced by the test's own empty directory
-ROUTE, POLICY = SRC / "audio_route.c", SRC / "source_policy.c"
+ROUTE, POLICY, ECHO = SRC / "audio_route.c", SRC / "source_policy.c", SRC / "echo_cancel.c"
 ALL = sorted(SRC.glob("*.c")) + sorted(ADAPTER.glob("*.c"))
 TESTS = [
     test("adapter: session handshake and faults", "session_fault_test.c"),
     test("adapter: USB transfer results", "usb_fault_test.c"),
+    test("adapter: Android Auto settings, phone type, touch and work mode", "test_wireless.c"),
     test("audio: playback to the ALSA boundary", "playback_test.c"),
     test("audio: prompts mixed over music", "prompt_mix_test.c"),
     test("audio: format conversion bounds", "audio_bounds_test.c"),
@@ -165,8 +166,8 @@ TESTS = [
     test("mic: factory calls, voice and prompts on the same path", "mic_owner_test.c", [SRC / "mic_mix.c"],
          ["-DREOPEN_SETTLE_MS=400", "-DNAV_SETTLE_MS=100", "-DCLOSE_HOLD_MS=300"], setup=mix_setup),
     test("mic: voice output", "voice_out_test.c"),
-    test("mic: Siri, call and session events", "voice_events_test.c", [POLICY], args=(WORK,)),
-    test("ui: foreground, session end, HOME, camera", "foreground_test.c", ["fake_x.c", POLICY]),
+    test("mic: Siri, call and session events", "voice_events_test.c", [POLICY, ECHO], args=(WORK,)),
+    test("ui: foreground, session end, HOME, camera", "foreground_test.c", ["fake_x.c", POLICY, ECHO]),
     test("input: touch reader", "touch_idle_test.c", setup=touch_setup),
     test("input: hard-key grab and forwarding", "keys_grab_test.py"),
     test("input: grab release argument", "grab_ioctl_test.c"),

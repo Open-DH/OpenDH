@@ -220,6 +220,7 @@ int main(int argc, char **argv)
         puts("PASS a factory call gets the voice output, and CarPlay voice gets it back");
 
         /* navigation prompts, even 16 kHz ones, are not CarPlay voice */
+        opt_nav_audio = 1;      /* the opt-in: nav_audio_enable */
         reset(); on_audio_cmd(5, 2, 1); expect("", "a 16 kHz prompt opens neither mixing nor the voice output");
         if (vo_want || g_voice_out_on) { puts("FAIL prompt counted as voice"); exit(1); }
         before = main_pushed; av.a = CPC_AUDIO_16K; av.b = CPC_AUDIO_TYPE_NAV; on_event(NULL, &av);
@@ -236,6 +237,11 @@ int main(int argc, char **argv)
         if (duck != 1.0f) { puts("FAIL music stays low after the prompt"); exit(1); }
         av.b = CPC_AUDIO_TYPE_MAIN;
         puts("PASS prompts: own queue, music lowered on request and back after the prompt");
+        opt_nav_audio = 0;      /* the default: a prompt plays through the main output */
+        before = main_pushed; av.a = 4; av.b = CPC_AUDIO_TYPE_NAV; on_event(NULL, &av);
+        if (nav_pushed != 1 || main_pushed != before + 1) { puts("FAIL default prompt was not played"); exit(1); }
+        av.a = CPC_AUDIO_16K; av.b = CPC_AUDIO_TYPE_MAIN;
+        puts("PASS prompts off: they play through the main output");
 
         opt_voice_tts = 0;
         reset(); on_audio_cmd(5, 1, 8); on_audio_cmd(5, 1, 1);

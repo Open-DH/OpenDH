@@ -150,6 +150,7 @@ static void enqueue(mic_packet *packet) {
     }
     pthread_mutex_unlock(&state_lock);
 }
+int (*mic_capture_tap)(int16_t *pcm, unsigned n, long avail);
 static void *send_thread(void *unused) {
     (void)unused;
     for (;;) {
@@ -245,6 +246,17 @@ static void *capture_thread(void *unused) {
                 right_squares += (uint64_t)((int64_t)right * right);
                 previous_input = (float)left; previous_output = value;
                 filtered[used++] = value;
+                if (used == PACKET_FRAMES && mic_capture_tap) {
+                    int16_t tapped[PACKET_FRAMES];
+                    unsigned k;
+                    long avail = (long)snd_pcm_avail_update(pcm);
+                    if (avail < 0) avail = 0;
+                    for (k = 0; k < PACKET_FRAMES; ++k)
+                        tapped[k] = (int16_t)(filtered[k] > 32767.0f ? 32767.0f :
+                                              filtered[k] < -32768.0f ? -32768.0f : filtered[k]);
+                    if (mic_capture_tap(tapped, PACKET_FRAMES, avail + (long)got - (long)i - 1))
+                        for (k = 0; k < PACKET_FRAMES; ++k) filtered[k] = tapped[k];
+                }
                 if (used == PACKET_FRAMES) {
                     packet.epoch = epoch; packet.time = monotonic();
                     finish_packet(&packet, filtered, gain); enqueue(&packet); used = 0;

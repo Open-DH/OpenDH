@@ -32,6 +32,8 @@ static pthread_t       g_thread;
 static int             g_thread_started = 0;
 static snd_pcm_t      *g_pcm = NULL;
 static volatile int    g_running = 0;
+/* Set before audio_start() to see what reaches the speaker (echo reference). */
+void (*audio_written_tap)(const int16_t *pcm, unsigned frames, unsigned channels, unsigned rate, long delay);
 static unsigned        g_channels = 2;
 static unsigned        g_rate = 48000;
 static volatile float  g_gain = 1.0f;       /* software output gain */
@@ -173,6 +175,7 @@ float audio_get_gain(void) { return g_gain; }
 #endif
 
 static ringbuf_t     g_nav;
+static int           g_nav_enabled = 0;                  /* set before audio_start() */
 static int           g_nav_ready = 0;
 static long          g_nav_first = 0, g_nav_last = 0;     /* g_rb.m guards these and g_duck_* */
 static int           g_nav_playing = 0;
@@ -187,6 +190,8 @@ static long mono_ms(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000L + t.tv_nsec / 1000000L;
 }
+
+void audio_nav_enable(int on) { g_nav_enabled = on; }
 
 void audio_push_nav(const unsigned char *pcm, unsigned int len, unsigned decode_type)
 {
@@ -293,7 +298,7 @@ static void *player_thread(void *arg)
     unsigned char buf[WRITE_CHUNK] __attribute__((aligned(4)));
     (void)arg;
     while (g_running) {
-        size_t n = next_audio(buf, sizeof(buf));
+        size_t n = g_nav_ready ? next_audio(buf, sizeof(buf)) : rb_read(&g_rb, buf, sizeof(buf));
         if (n == 0) break;                       /* stopped + drained */
         n -= (n % (g_channels * 2));             /* whole frames only */
         if (n == 0) continue;
@@ -313,6 +318,11 @@ static void *player_thread(void *arg)
                 fprintf(stdout, "[audio] writei failed: %s\n", snd_strerror((int)written));
                 break;
             }
+        }
+        if (audio_written_tap && written > 0) {
+            snd_pcm_sframes_t delay = 0;
+            if (snd_pcm_delay(g_pcm, &delay) == 0)
+                audio_written_tap((const int16_t *)buf, (unsigned)written, g_channels, g_rate, delay);
         }
         g_chunks++;
         g_bytes += n;
@@ -344,7 +354,7 @@ int audio_start(const char *device, unsigned rate, unsigned channels)
         snd_pcm_close(g_pcm); g_pcm = NULL;
         return -1;
     }
-    g_nav_ready = channels == 2 && rb_init(&g_nav, AUDIO_QUEUE_BYTES) == 0;
+    g_nav_ready = g_nav_enabled && channels == 2 && rb_init(&g_nav, AUDIO_QUEUE_BYTES) == 0;
     g_nav_first = g_nav_last = 0;
     g_nav_playing = 0;
     g_media_last = 0;

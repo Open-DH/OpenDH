@@ -14,6 +14,7 @@
  */
 #ifndef VOICE_OUT_H
 #define VOICE_OUT_H
+#include <stdint.h>
 
 #ifndef VOICE_OUT_DEVICE
 #define VOICE_OUT_DEVICE "plughw:0,0"
@@ -32,5 +33,7 @@ int  voice_out_is_open(void);
 unsigned long voice_out_written(void);   /* frames written to ALSA */
 unsigned long voice_out_dropped(void);   /* packets discarded (queue full / closing) */
 unsigned long voice_out_xruns(void);
+/* Set before voice_out_start() to see what reaches the speaker (echo reference). */
+extern void (*voice_written_tap)(const int16_t *pcm, unsigned frames, unsigned channels, unsigned rate, long delay);
 
 #endif

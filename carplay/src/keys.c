@@ -22,6 +22,7 @@
 
 #include "keys.h"
 #include "input_lease.h"
+#include "odh_grab_watch.h"
 #include "uinput_relay.h"
 #include "audio.h"
 #include "cpc200_session.h"
@@ -248,6 +249,7 @@ static const char    *g_relay_symlink = RELAY_SYMLINK_DEFAULT;
 static char           g_release_file[128] = "/tmp/genesis_carplay_keys_release";
 static int            g_relay_fd = -1;
 static int            g_grabbed = 0;
+static odh_watch      g_watch;             /* lets the grab go if we are suspended or hang */
 static int            g_grab_done = 0;          /* window/release-file/error */
 static int            g_grab_attempts = 0;
 #define GRAB_MAX_ATTEMPTS 6                      /* bounded re-engage tries   */
@@ -504,6 +506,7 @@ static int file_exists(const char *path)
 
 static void grab_release(const char *why)
 {
+    odh_watch_stop(&g_watch);
     if (g_grabbed) {
         relay_grab(g_hk_fd, 0);
         g_grabbed = 0;
@@ -654,6 +657,8 @@ static void grab_tick(void)
          * A failed resumption does, so the six-attempt failure cap still holds. */
         if (!g_arcade_lent) g_grab_attempts++;
         if (grab_engage() == 0) {
+            if (odh_watch_start(&g_watch, &g_hk_fd, 1))
+                fprintf(stdout, "[keys] no grab watchdog: a hang would hold the keys until a restart\n");
             if (g_arcade_lent && g_grab_test_secs > 0) g_grab_deadline = g_arcade_deadline;
             g_arcade_lent = 0;
         } else {
@@ -665,7 +670,12 @@ static void grab_tick(void)
         }
         return;
     }
-    if (g_grab_test_secs > 0 && relay_now_ms() >= g_grab_deadline) {
+    if (odh_watch_beat(&g_watch)) {
+        /* We stalled and the watcher let go. Take it again like a returned loan. */
+        g_arcade_lent = 1;
+        g_arcade_deadline = g_grab_deadline;
+        grab_release("watchdog: this process stalled");
+    } else if (g_grab_test_secs > 0 && relay_now_ms() >= g_grab_deadline) {
         grab_release("bounded test window elapsed");
         g_grab_done = 1;
     } else if (file_exists(g_release_file)) {
@@ -674,6 +684,13 @@ static void grab_tick(void)
     } else if (!keys_live()) {
         grab_release("CarPlay no longer streaming");
     }
+}
+
+/* The key thread starts with the first adapter session. Until then nothing is
+ * grabbed, so an applet's input loan is answered from the UI thread instead. */
+void keys_idle_loan_tick(void)
+{
+    if (!g_running && !g_thread_started && !g_grabbed && ai_valid()) ai_acknowledge();
 }
 
 /* ------------------------------------------------------------------- thread */

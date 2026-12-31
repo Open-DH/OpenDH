@@ -24,7 +24,7 @@ LDLIBS  ?= -lusb-1.0 -lrt -lm -lX11 -lXi -lasound -lpthread -ldl
 INCLUDE := -Icarplay/src -Icarplay/adapter
 
 SRC  := main instance_lock video audio touch audio_route source_policy keys keys_xtest \
-        xtest_forward uinput_relay mic mic_mix voice_out mic_clock cluster_nav
+        xtest_forward uinput_relay mic mic_mix voice_out mic_clock cluster_nav echo_cancel
 ADPT := cpc200_usb cpc200_session
 OBJS := $(SRC:%=$(BUILD)/obj/%.o) $(ADPT:%=$(BUILD)/obj/%.o)
 HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
