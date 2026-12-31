@@ -911,8 +911,8 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
     case 0x09: g_siri_on = 0; g_focus_changes++; fprintf(stdout, "[focus] SIRI end\n"); break;
     case 0x0A: g_media_on = 1; g_focus_changes++; fprintf(stdout, "[focus] MEDIA start\n"); break;
     case 0x0B: g_media_on = 0; g_focus_changes++; fprintf(stdout, "[focus] MEDIA stop\n"); break;
-    case 0x01: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 1; break;
-    case 0x02: if (decode_type == CPC_AUDIO_16K && audio_type != CPC_AUDIO_TYPE_NAV) g_voice_out_on = 0; break;
+    case 0x01: if (decode_type == CPC_AUDIO_16K && !(opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV)) g_voice_out_on = 1; break;
+    case 0x02: if (decode_type == CPC_AUDIO_16K && !(opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV)) g_voice_out_on = 0; break;
     case 0x0E: g_incoming_calls++; fprintf(stdout, "[focus] INCOMING CALL (%u)\n", g_incoming_calls); break;
     default: break;
     }
@@ -921,7 +921,7 @@ static void on_audio_cmd(unsigned decode_type, unsigned audio_type, unsigned cmd
      * PHONECALL_START can precede SIRI_STOP. */
     if (cmd == 0x04 || cmd == 0x05 || cmd == 0x08 || cmd == 0x09 || cmd == 0x03)
         mic_want((g_call_on || g_siri_on) && (opt_mic_source == 1 || g_mic_input_supported));
-    if (audio_type == CPC_AUDIO_TYPE_NAV) {
+    if (opt_nav_audio && audio_type == CPC_AUDIO_TYPE_NAV) {
         if (cmd == 0x02 || cmd == 0x10) audio_duck(1.0f, 0.5f);   /* prompt over: music back */
         return;                         /* a 16 kHz prompt is not CarPlay voice */
     }
@@ -995,8 +995,10 @@ static void on_event(void *user, const cpc_event_t *ev)
             memcpy(&volume, ev->payload + 4, 4);
             memcpy(&seconds, ev->data, 4);
             fprintf(stdout, "[audio] adapter volume %.2f over %.2f s (type %u)\n", volume, seconds, ev->b);
-            if (opt_audio) audio_duck(volume, seconds);
-            break;
+            if (opt_nav_audio) {
+                if (opt_audio) audio_duck(volume, seconds);
+                break;
+            }
         }
         g_last_dt = ev->a;
         g_last_at = ev->b;
@@ -1013,9 +1015,9 @@ static void on_event(void *user, const cpc_event_t *ev)
             g_voice_len = ev->data_len;
             g_voice_pkts++;
         }
-        if (opt_audio && ev->b == CPC_AUDIO_TYPE_NAV) {
+        if (opt_nav_audio && opt_audio && ev->b == CPC_AUDIO_TYPE_NAV) {
             audio_push_nav(ev->data, ev->data_len, ev->a);
-        } else if (opt_audio && ev->b == CPC_AUDIO_TYPE_MAIN) {
+        } else if (opt_audio && (ev->b == CPC_AUDIO_TYPE_MAIN || ev->b == CPC_AUDIO_TYPE_NAV)) {
             /* voice_out_push() refuses unless the voice output is open (car-microphone mode) */
             if (!(ev->a == CPC_AUDIO_16K && voice_out_push(ev->data, ev->data_len) == 0))
                 audio_push_format(ev->data, ev->data_len, ev->a, 1.0f);
