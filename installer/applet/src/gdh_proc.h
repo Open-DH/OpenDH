@@ -47,4 +47,6 @@ void gdh_proc_terminate(gdh_proc *p);
 /* Close the captured fd (does not touch a running update child). */
 void gdh_proc_close(gdh_proc *p);
 
+/* Hand captured output off after hiding the UI. Never signal a write. */
+void gdh_proc_finish_background(gdh_proc *p);
 #endif

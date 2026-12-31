@@ -90,9 +90,8 @@ make installer-applet-test      # checks of the C core; a host compiler is enoug
 
 The build needs the head unit's X11, Xft, fontconfig, FreeType, EGL and OpenGL ES 2.0 headers and
 libraries. The App Kit files it uses are kept under `shared/`, licensed "Apache-2.0 OR MIT" like
-the DevKit's App Kit. They are not the files of the DevKit revision this repository pins: seven of
-the fourteen differ in code (among other things, they also read key presses from the CarPlay
-frontend's log).
+the DevKit's App Kit. The bundled input helpers track knob press and release, discard
+incomplete presses when focus changes and treat a held push as Back. Use this set together.
 
 ## Limits
 
