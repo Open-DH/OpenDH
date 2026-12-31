@@ -31,6 +31,7 @@
 #include <GLES2/gl2.h>
 
 #include "ss_rules.h"
+#include "odh_guard.h"
 
 #include <math.h>
 #include <signal.h>
@@ -903,8 +904,10 @@ int main(int argc, char **argv)
                             CopyFromParent, InputOutput, CopyFromParent,
                             CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
         XStoreName(dpy, win, "ss_space");
+        odh_guard guard;
         XMapRaised(dpy, win);
         XSync(dpy, False);
+        odh_guard_init(&guard, dpy, win);
     }
     if (carplay) touch_file(CP_HIDE);
 

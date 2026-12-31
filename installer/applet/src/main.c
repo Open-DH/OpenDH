@@ -38,6 +38,7 @@
 #include "odh_app.h"
 #include "odh_guard.h"
 #include "odh_input.h"
+#include "odh_push.h"
 #include "odh_ui.h"
 #include "installer_core.h"
 #include "gdh_proc.h"
@@ -95,7 +96,6 @@
 
 #define SCAN_TIMEOUT_S  30.0
 #define CHECK_TIMEOUT_S 300.0
-#define LIFECYCLE_TIMEOUT_S 300.0
 #define STATUS_POLL_S   0.15
 #define ACTION_GUARD_S  0.50
 
@@ -181,6 +181,7 @@ typedef struct {
     char *envp[16];
 
     AppScreen scr;
+    odh_tap tap;
     double screen_entered;
     int dirty;
 
@@ -235,7 +236,6 @@ typedef struct {
     int lifecycle_action;              /* 0 none, 1 rollback (repair), 2 uninstall (remove) */
     gdh_proc lifecycle_proc;
     char lifecycle_buf[8192];
-    double lifecycle_started;
     installer_lifecycle lifecycle_result;
     int lifecycle_have_result;
 } App;
@@ -644,7 +644,6 @@ static void start_lifecycle(App *a)
         lifecycle_finish_error(a, msg);
         return;
     }
-    a->lifecycle_started = odh_ui_now();
     enter_screen(a, SCR_LIFECYCLE_RUNNING);
     logf_(a, "started %s (pid %d)",
           a->lifecycle_action == 1 ? "rollback --yes" :
@@ -933,7 +932,8 @@ static void finish_update(App *a)
     a->updating = 0;
     a->result_exit = code;
     a->result_signaled = sig;
-    a->result_valid = a->have_status;
+    a->result_valid = a->have_status && a->status.done &&
+                      (a->status.ok == 0 || (!sig && !code && a->status.ok == 1));
     a->result_error[0] = 0;
     if (a->result_valid) a->result = a->status;
     a->result_kind = a->result_valid ? installer_status_result(&a->status)
@@ -1071,15 +1071,19 @@ static void handle_key(App *a, const odh_key *k)
     if (step) move_focus(a, step);
 }
 
+static int tap_blocked(const App *a)
+{
+    if (a->scr == SCR_UPDATING || a->scr == SCR_LIFECYCLE_RUNNING) return 1;
+    return (a->scr == SCR_CONFIRM || a->scr == SCR_LIFECYCLE_CONFIRM ||
+            a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT) &&
+           odh_ui_now() - a->screen_entered < ACTION_GUARD_S;
+}
+
 static void handle_tap(App *a, int x, int y)
 {
     Item items[16];
     int n, i;
-    double now = odh_ui_now();
-    if (a->scr == SCR_UPDATING || a->scr == SCR_LIFECYCLE_RUNNING) return;
-    if ((a->scr == SCR_CONFIRM || a->scr == SCR_LIFECYCLE_CONFIRM ||
-         a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT) &&
-        now - a->screen_entered < ACTION_GUARD_S) return;
+    if (tap_blocked(a)) return;
     n = screen_items(a, items, 16);
     for (i = 0; i < n; i++) {
         Item *it = &items[i];
@@ -1540,8 +1544,8 @@ static void draw_lifecycle_confirm(App *a)
                   F_SECTION, ODH_UI_TEXT);
         y += 40;
         draw_wrapped(a, PANEL_X + 34, y,
-                     "Every tracked file is verified against its pre-install record and restored. "
-                     "The unit returns to factory software.",
+                     "The unit returns to factory software, and the buttons that open OpenDH go "
+                     "too. Setting it up again needs a developer.",
                      F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 30, 3, PANEL_Y + PANEL_H_IN - 60);
         break;
     }
@@ -1700,7 +1704,12 @@ static void handle_xevents(App *a, odh_guard *guard, int *recheck)
         XNextEvent(a->dpy, &ev);
         if (odh_guard_event(guard, &ev)) *recheck = 1;
         if (ev.type == Expose) a->dirty = 1;
-        else if (ev.type == ButtonPress) handle_tap(a, ev.xbutton.x, ev.xbutton.y);
+        else if ((ev.type == ButtonPress || ev.type == ButtonRelease) && ev.xbutton.button == Button1) {
+            if (odh_tap_event(&a->tap, ev.type == ButtonPress,
+                              !a->dirty && !*recheck && !tap_blocked(a),
+                              ev.xbutton.time, ev.xbutton.x, ev.xbutton.y))
+                handle_tap(a, a->tap.x, a->tap.y);
+        }
     }
 }
 
@@ -1711,7 +1720,7 @@ int main(void)
     static App a;
     App *ap = &a;
     char msg[INSTALLER_TEXT_MAX];
-    double next_check = 0;
+    double next_check = 0, presented = -1;
     const char *env_gdh, *env_status;
 
     memset(ap, 0, sizeof(*ap));
@@ -1743,7 +1752,7 @@ int main(void)
         memset(&swa, 0, sizeof(swa));
         swa.override_redirect = True;
         swa.background_pixel = odh_ui_pixel(ODH_UI_BG);
-        swa.event_mask = ExposureMask | ButtonPressMask | StructureNotifyMask;
+        swa.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask | StructureNotifyMask;
         ap->win = XCreateWindow(ap->dpy, DefaultRootWindow(ap->dpy), 0, 0, ODH_UI_W, ODH_UI_H,
                                 0, CopyFromParent, InputOutput, CopyFromParent,
                                 CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
@@ -1783,6 +1792,7 @@ int main(void)
     } else {
         start_scan(ap);
     }
+    ap->in.require_release = 1;
     ap->dirty = 1;
 
     while (!odh_app_should_stop(&ap->app)) {
@@ -1841,10 +1851,6 @@ int main(void)
         if (ap->lifecycle_proc.running) {
             if (gdh_proc_poll(&ap->lifecycle_proc)) {
                 finish_lifecycle(ap);
-            } else if (odh_ui_now() - ap->lifecycle_started > LIFECYCLE_TIMEOUT_S) {
-                gdh_proc_terminate(&ap->lifecycle_proc);
-                lifecycle_finish_error(ap,
-                    "This took too long and was stopped; restart the unit and check `gdh status`.");
             }
         }
         if (ap->updating) {
@@ -1857,7 +1863,11 @@ int main(void)
         }
 
         while (!ap->app.reason && odh_input_poll(&ap->in, &k))
-            if (!odh_app_key(&ap->app, k.cls, k.code)) handle_key(ap, &k);
+            if (!odh_app_key(&ap->app, k.cls, k.code) && !ap->dirty && !recheck) handle_key(ap, &k);
+        if (ap->dirty || recheck || tap_blocked(ap)) {
+            ap->tap.armed = 0;
+            odh_input_disarm(&ap->in);
+        }
         if (ap->app.reason) break;
 
         if (recheck || odh_ui_now() >= next_check) {
@@ -1871,10 +1881,21 @@ int main(void)
         }
         if (ap->dirty) {
             draw(ap);
+            if ((ap->scr == SCR_CONFIRM || ap->scr == SCR_LIFECYCLE_CONFIRM) &&
+                presented != ap->screen_entered) {
+                /* A contact made during a slow draw belongs to the previous page. */
+                XEvent stale;
+                XSync(ap->dpy, False);
+                while (XCheckWindowEvent(ap->dpy, ap->win, ButtonPressMask | ButtonReleaseMask, &stale)) {}
+                ap->tap.armed = 0;
+                odh_input_disarm(&ap->in);
+                presented = ap->screen_entered = odh_ui_now();
+            }
             odh_frame_tick(&ap->fr);
         }
     }
 
+    odh_app_hide(&ap->app, NULL, NULL, ap->dpy, ap->win);
     /* Teardown. An update child is deliberately left to finish in the background
      * (setsid + /dev/null stdio; its progress/result is in update-status.json).
      * Read-only scan/check children are ended. */
@@ -1887,13 +1908,12 @@ int main(void)
     }
     if (ap->scan_proc.running) gdh_proc_terminate(&ap->scan_proc);
     if (ap->check_proc.running) gdh_proc_terminate(&ap->check_proc);
-    if (ap->lifecycle_proc.running) gdh_proc_terminate(&ap->lifecycle_proc);
+    gdh_proc_finish_background(&ap->lifecycle_proc);
     gdh_proc_close(&ap->scan_proc);
     gdh_proc_close(&ap->check_proc);
     gdh_proc_close(&ap->update_proc);
     gdh_proc_close(&ap->lifecycle_proc);
 
-    odh_app_hide(&ap->app, NULL, NULL, ap->dpy, ap->win);
     odh_input_close(&ap->in);
     if (ap->gpu) adgl_free(&ap->gl);
     if (ap->xft) XftDrawDestroy(ap->xft);

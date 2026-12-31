@@ -16,6 +16,7 @@
 
 #include "sshost.h"
 #include "ss_rules.h"
+#include "odh_guard.h"
 #include "glsl.h"
 
 #include <X11/Xlib.h>
@@ -385,8 +386,10 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
                             CopyFromParent, InputOutput, CopyFromParent,
                             CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
         XStoreName(dpy, win, scene->name);
+        odh_guard guard;
         XMapRaised(dpy, win);
         XSync(dpy, False);
+        odh_guard_init(&guard, dpy, win);
     }
     if (carplay) touch_file(CP_HIDE);
 

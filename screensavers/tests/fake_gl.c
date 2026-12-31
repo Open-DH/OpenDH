@@ -6,6 +6,10 @@
 #include <GLES2/gl2.h>
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
+#include "odh_guard.h"
+int fake_guard_starts;
+void odh_guard_init(odh_guard *g, Display *dpy, Window own) { fake_guard_starts++; }
+
 int fake_egl_fails, fake_shader_fails, fake_draws;
 void fake_frame(void);
 static int handle;

@@ -125,7 +125,7 @@ def saver_setup(work):
         tool = work / "make_terrain"
         subprocess.run([*CC, "-O2", "-o", str(tool), str(SAVERS / "tools/make_terrain.c"), "-lm"], check=True)
         subprocess.run([str(tool), str(work / "terrain.h"), str(work / "terrain.ppm")], check=True, stdout=subprocess.DEVNULL)
-    return {"flags": ["-D_XOPEN_SOURCE=700", f"-I{SAVERS / 'src'}", f"-I{SAVERS / 'tests/include'}", f"-I{work}",
+    return {"flags": ["-D_XOPEN_SOURCE=700", f"-I{SAVERS / 'src'}", f"-I{SAVERS.parent / 'installer/applet/shared'}", f"-I{SAVERS / 'tests/include'}", f"-I{work}",
                       *(f'-D{k}="{work / v}"' for k, v in (("SS_TMP", "tmp"), ("SS_FRONTEND", "frontend"), ("SS_HOME", "home")))]}
 
 

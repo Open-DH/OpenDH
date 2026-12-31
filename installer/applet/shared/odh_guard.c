@@ -1,6 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: Apache-2.0 OR MIT */
 /* odh_guard.c - see odh_guard.h. Pure Xlib, no allocation besides XQueryTree's. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include "odh_knob.h"
 #include <stdio.h>
 #include <string.h>
 #include "odh_guard.h"
@@ -17,6 +21,7 @@ void odh_guard_init(odh_guard *g, Display *dpy, Window own)
     /* Add SubstructureNotify to whatever this client already selects on the root. */
     if (XGetWindowAttributes(dpy, root, &ra))
         XSelectInput(dpy, root, ra.your_event_mask | SubstructureNotifyMask);
+    odh_knob_start(dpy, own);
 }
 
 int odh_guard_event(odh_guard *g, const XEvent *ev)

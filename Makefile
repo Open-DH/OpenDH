@@ -31,6 +31,8 @@ HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
 
 SAVERS      := $(addprefix $(BUILD)/,ss_space ss_river ss_aurora ss_topo)
 SS          := screensavers
+SS_SHARED   := installer/applet/shared
+SS_GUARD    := $(SS_SHARED)/odh_guard.c
 SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-stack-protector
 SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
 SS_PROFILES := river aurora topo space
@@ -95,11 +97,11 @@ $(BUILD)/ss/terrain.h: $(SS)/tools/make_terrain.c
 
 $(BUILD)/ss_topo: $(BUILD)/ss/terrain.h
 
-$(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS)/src/ss_rules.h Makefile | $(BUILD)/toolchain.ok
-	$(OPENDH_CC) $(SS_CFLAGS) -o $@ $< $(SS_LDLIBS)
+$(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS)/src/ss_rules.h $(SS_GUARD) $(SS_SHARED)/odh_guard.h Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) $(SS_GUARD) -o $@ $< $(SS_LDLIBS)
 
-$(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS)/src/ss_rules.h $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
-	$(OPENDH_CC) $(SS_CFLAGS) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_LDLIBS)
+$(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS)/src/ss_rules.h $(SS_GUARD) $(SS_SHARED)/odh_guard.h $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) $(SS_GUARD) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_LDLIBS)
 
 # The AppNavi library, for the preload hook and as the stand-in for AppNavi's map engine library
 # (cluster/README.md). Built only on request; nothing here installs it.

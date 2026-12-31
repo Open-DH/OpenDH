@@ -8,6 +8,7 @@
 #define _GNU_SOURCE
 #endif
 #include <errno.h>
+#include <poll.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -233,4 +234,29 @@ void gdh_proc_close(gdh_proc *p)
         close(p->out_fd);
         p->out_fd = -1;
     }
+}
+
+void gdh_proc_finish_background(gdh_proc *p)
+{
+    int fd = p->out_fd;
+    pid_t child;
+    char sink[1024];
+    if (!p->running || !p->capture || fd < 0) return;
+    child = fork();
+    if (child > 0) return;
+    if (!child) {
+        (void)setsid();
+        close_other_fds(fd);
+    }
+    /* If fork failed, the hidden process itself drains until EOF. */
+    for (;;) {
+        struct pollfd wait = {fd, POLLIN, 0};
+        if (poll(&wait, 1, -1) < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (read(fd, sink, sizeof(sink)) > 0) continue;
+        if (wait.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+    }
+    if (!child) _exit(0);
 }
