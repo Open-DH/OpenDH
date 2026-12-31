@@ -27,5 +27,6 @@ This repository is the source of OpenDH 0.6.1 as far as it can be shared.
 * The screensaver picker does not start a speed recorder.
 * The catalog is named `opendh-apps` and is signed with your key.
 * `catalog/build.py` is a new, shorter package builder. The release's builder depends on private
-  keys and unit details, and some of its release checks are not in this one.
+  keys and unit details. Two of its checks are not in this one: the pin on the release's own
+  CarPlay program, and the compatibility check against a reading of the unit.
 * There are no host tests for the screensavers.

@@ -336,12 +336,23 @@ def main():
         bundle.build_bundle(str(spec), sign, str(archive))
     package = bundle.open_bundle(str(archive)).verify({ed25519.key_id(pub): pub})
     manifest = json.loads(package.read_verified("bundle.json"))
-    lifecycle.check_component_graph(dict((c["id"], c) for c in manifest["components"]))
+    records = dict((c["id"], c) for c in manifest["components"])
+    if (set(records) != set(VERSIONS) | {"home-route", "home-native"}
+            or len(manifest["components"]) != 11):
+        raise SystemExit("unexpected component set")
+    lifecycle.check_component_graph(records)
     for component in manifest["components"]:
         for item in component["files"]:
+            data = package.read_verified(item["src"])
             if (item["dst"].startswith("/home/meego/opendh/")
                     and not item["dst"].startswith(APPS + "/")):
                 raise SystemExit("first-time setup leaves this folder to root: " + item["dst"])
+            if any(x in item["dst"].lower() for x in ("topo", "qemu", "trusted")):
+                raise SystemExit("development or unqualified file: " + item["dst"])
+            if "carplay" in item["dst"].lower() and component["id"] not in ("carplay", RUNTIME_ID):
+                raise SystemExit("unexpected CarPlay file: " + item["dst"])
+            if component["id"] == "screensavers" and (b"ss_topo" in data or b"Topo" in data):
+                raise SystemExit("unqualified scene: " + item["dst"])
     media = out / "media"
     media.mkdir()
     shutil.copyfile(str(archive), str(media / "package.gdhb"))
