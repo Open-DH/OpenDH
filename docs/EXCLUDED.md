@@ -26,3 +26,6 @@ This repository is the source of OpenDH 0.6.1 as far as it can be shared.
 * The dashboard route is `/launch/apps`, and the launcher has no route for unpublished apps.
 * The screensaver picker does not start a speed recorder.
 * The catalog is named `opendh-apps` and is signed with your key.
+* `catalog/build.py` is a new, shorter package builder. The release's builder depends on private
+  keys and unit details, and some of its release checks are not in this one.
+* There are no host tests for the screensavers.
