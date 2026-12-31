@@ -54,6 +54,7 @@ typedef struct {
     uint32_t width, height, fps;      /* Open geometry (default 1280x720@60) */
     const char *boxsettings_json;     /* optional override; NULL = minimal default */
     const char *bt_wifi_name;         /* optional; unused for a stock dongle */
+    int android_auto;                /* AA single-touch on confirmed AA sessions */
 } cpc_session_config;
 
 cpc_session *cpc_session_create(cpc_usb *usb, const cpc_session_config *cfg);

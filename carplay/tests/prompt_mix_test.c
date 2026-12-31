@@ -51,7 +51,7 @@ static long runs(int lo, long *longest)
     }
     return r;
 }
-static void begin(void) { fake_frames = 0; audio_start("fake", 48000, 2); }
+static void begin(void) { fake_frames = 0; audio_nav_enable(1); audio_start("fake", 48000, 2); }
 
 /* `total` packets of music at the real rate, a prompt between packets a and b */
 static void play(int total, int a, int b, int with_music, int duck)

@@ -20,6 +20,7 @@ NODEV(snd_pcm_prepare, (snd_pcm_t *p))
 NODEV(snd_pcm_drop, (snd_pcm_t *p))
 NODEV(snd_pcm_drain, (snd_pcm_t *p))
 NODEV(snd_pcm_delay, (snd_pcm_t *p, snd_pcm_sframes_t *f))
+W snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *p) { return -ENODEV; }
 NODEV(snd_pcm_recover, (snd_pcm_t *p, int e, int s))
 W snd_pcm_sframes_t snd_pcm_readi(snd_pcm_t *p, void *b, snd_pcm_uframes_t n) { return -ENODEV; }
 W snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *p, const void *b, snd_pcm_uframes_t n) { return -ENODEV; }

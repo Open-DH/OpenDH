@@ -133,6 +133,7 @@ typedef struct { float x, y; uint32_t action, pointer_id; } cp_mtouch_point_t;
 #define CPC_PHASE_STREAMING  8u
 
 /* ---- Plugged (0x02) phoneType ---- */
+#define CPC_PHONE_ANDROID_AUTO     5u
 #define CPC_PHONE_CARPLAY_USB      3u
 #define CPC_PHONE_CARPLAY_WIRELESS 8u
 

@@ -3,6 +3,7 @@
 /* audio.h — Genesis CarPlay media audio sink (factory ALSA). */
 #ifndef GENESIS_AUDIO_H
 #define GENESIS_AUDIO_H
+#include <stdint.h>
 
 /* device e.g. "main_cp"; rate 48000, channels 2 (measured CPC200 media format) */
 int  audio_start(const char *device, unsigned rate, unsigned channels);
@@ -16,6 +17,8 @@ void audio_push(const unsigned char *pcm, unsigned int len);
 void audio_push_format(const unsigned char *pcm, unsigned int len,
                        unsigned decode_type, float volume);
 
+/* Before audio_start(): 1 = the two functions below work, 0 (default) = they do nothing. */
+void audio_nav_enable(int on);
 /* Queue a navigation prompt or notification sound: mixed over the media, not queued behind it. */
 void audio_push_nav(const unsigned char *pcm, unsigned int len, unsigned decode_type);
 /* The adapter's volume message for the media stream: 0.1 = low, 1.0 (or 0) = normal, reached in
@@ -36,5 +39,7 @@ unsigned long audio_converted(void);
 unsigned long audio_nav_bytes(void);
 unsigned long audio_ducks(void);
 int           audio_active(void);
+
+extern void (*audio_written_tap)(const int16_t *pcm, unsigned frames, unsigned channels, unsigned rate, long delay);
 
 #endif /* GENESIS_AUDIO_H */

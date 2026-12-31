@@ -25,6 +25,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef __ATOMIC_ACQUIRE                 /* GCC 4.6, the DevKit's compiler: x86 ordering */
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_RELEASE 3
+#define __atomic_store_n(p, v, m) do { __sync_synchronize(); *(volatile __typeof__(*(p)) *)(p) = (v); } while (0)
+#define __atomic_load_n(p, m) __extension__({ __typeof__(*(p)) v_ = *(volatile __typeof__(*(p)) *)(p); __sync_synchronize(); v_; })
+#endif
+
 #define CPC_DEFAULT_WIDTH  1280u
 #define CPC_DEFAULT_HEIGHT 720u
 #define CPC_DEFAULT_FPS    60u
@@ -39,6 +46,8 @@ struct cpc_session {
     size_t payload_cap;
     pthread_mutex_t error_lock;
     int heartbeat_error;
+    /* Only the receiver sets this. Input threads take an atomic snapshot. */
+    int android_auto_touch;
 };
 
 static void cpc_msleep(long ms)
@@ -170,6 +179,13 @@ int cpc_session_init(cpc_session *s)
     cpc_msleep(120);
     INIT_SEND(cpc_session_send_file(s, "/tmp/hand_drive_mode", &zero, sizeof(zero)));
     cpc_msleep(120);
+    if (s->cfg.android_auto) {
+        /* The adapter starts its Android Auto service only when the host sends this at
+         * every session start; without it a phone pairs but never connects. */
+        uint32_t aa_mode = 1;
+        INIT_SEND(cpc_session_send_file(s, "/etc/android_work_mode", &aa_mode, sizeof(aa_mode)));
+        cpc_msleep(120);
+    }
 
     INIT_SEND(cpc_session_send_boxsettings(s, s->cfg.boxsettings_json ? s->cfg.boxsettings_json : cpc_default_boxsettings()));
     cpc_msleep(120);
@@ -223,7 +239,6 @@ static int cpc_session_read_payload(cpc_session *s, uint32_t len)
 
 static void cpc_dispatch(cpc_session *s, const cp_header_t *hdr, const uint8_t *payload)
 {
-    if (!s->cfg.on_event) return;
     cpc_event_t ev;
     memset(&ev, 0, sizeof(ev));
     ev.type_id = hdr->type;
@@ -235,13 +250,23 @@ static void cpc_dispatch(cpc_session *s, const cp_header_t *hdr, const uint8_t *
         ev.type = CPC_EV_PLUGGED;
         if (hdr->length >= 4) memcpy(&ev.a, payload, 4);
         if (hdr->length >= 8) memcpy(&ev.b, payload + 4, 4);
+        if (s->cfg.android_auto)
+            __atomic_store_n(&s->android_auto_touch,
+                             hdr->length >= 8 && ev.a == CPC_PHONE_ANDROID_AUTO && ev.b <= 1,
+                             __ATOMIC_RELEASE);
         break;
     case CPC_TYPE_PHASE:
         ev.type = CPC_EV_PHASE;
-        if (hdr->length >= 4) memcpy(&ev.a, payload, 4);
+        if (hdr->length >= 4) {
+            memcpy(&ev.a, payload, 4);
+            if (s->cfg.android_auto && ev.a == CPC_PHASE_ENDED)
+                __atomic_store_n(&s->android_auto_touch, 0, __ATOMIC_RELEASE);
+        }
         break;
     case CPC_TYPE_UNPLUGGED:
         ev.type = CPC_EV_UNPLUGGED;
+        if (s->cfg.android_auto)
+            __atomic_store_n(&s->android_auto_touch, 0, __ATOMIC_RELEASE);
         break;
     case CPC_TYPE_VIDEO:
     case CPC_TYPE_NAVI_VIDEO:
@@ -291,7 +316,7 @@ static void cpc_dispatch(cpc_session *s, const cp_header_t *hdr, const uint8_t *
         ev.data = payload; ev.data_len = hdr->length;
         break;
     }
-    s->cfg.on_event(s->cfg.user, &ev);
+    if (s->cfg.on_event) s->cfg.on_event(s->cfg.user, &ev);
 }
 
 int cpc_session_run(cpc_session *s, double timeout_s)
@@ -401,9 +426,25 @@ int cpc_session_send_audio_uplink(cpc_session *s, uint32_t decode_type, uint32_t
     return cpc_session_send_frame(s, CPC_TYPE_AUDIO, buf, (uint32_t)(sizeof(h) + len));
 }
 
+static int aa_touch(cpc_session *s, const cp_mtouch_point_t *point)
+{
+    static const uint32_t actions[] = {
+        CPC_TOUCH_SINGLE_UP, CPC_TOUCH_SINGLE_DOWN, CPC_TOUCH_SINGLE_MOVE
+    };
+    /* One factory contact, normalized by touch.c. Reject NaN as well. */
+    if (point->action > CPC_TOUCH_MOVE ||
+        !(point->x >= 0.0f && point->x <= 1.0f && point->y >= 0.0f && point->y <= 1.0f))
+        return -1;
+    return cpc_session_send_touch_single(s, actions[point->action],
+                                         (uint32_t)(point->x * 10000.0f),
+                                         (uint32_t)(point->y * 10000.0f));
+}
+
 int cpc_session_send_touch_multi(cpc_session *s, const cp_mtouch_point_t *pts, int n)
 {
-    if (n <= 0) return -1;
+    if (!pts || n <= 0 || (unsigned)n > CPC_MAX_PAYLOAD / sizeof(*pts)) return -1;
+    if (s->cfg.android_auto && __atomic_load_n(&s->android_auto_touch, __ATOMIC_ACQUIRE))
+        return n == 1 ? aa_touch(s, pts) : -1;
     return cpc_session_send_frame(s, CPC_TYPE_MULTITOUCH, pts, (uint32_t)(n * sizeof(cp_mtouch_point_t)));
 }
 

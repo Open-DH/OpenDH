@@ -48,6 +48,8 @@ static void wait_ms(unsigned ms)      /* lock held */
     pthread_cond_timedwait(&cond, &lock, &t);
 }
 
+void (*voice_written_tap)(const int16_t *pcm, unsigned frames, unsigned channels, unsigned rate, long delay);
+
 static snd_pcm_t *open_out(void)
 {
     snd_pcm_t *pcm = NULL;
@@ -109,6 +111,10 @@ static int write_packet(snd_pcm_t *pcm, const vo_packet *p, unsigned my_epoch)
         if (n < 0) {
             fprintf(stdout, "[vout] write failed: %s\n", snd_strerror((int)n));
             return -1;
+        }
+        if (voice_written_tap && n > 0) {
+            snd_pcm_sframes_t delay = 0;
+            if (snd_pcm_delay(pcm, &delay) == 0) voice_written_tap(s, (unsigned)n, 1, VO_RATE, delay);
         }
         pthread_mutex_lock(&lock); written += (unsigned long)n; pthread_mutex_unlock(&lock);
         s += n; left -= (snd_pcm_uframes_t)n;

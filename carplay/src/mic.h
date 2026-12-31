@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 #ifndef GENESIS_MIC_H
 #define GENESIS_MIC_H
+#include <stdint.h>
 
 typedef struct cpc_session cpc_session;
 /* Arm two lifetime workers. ALSA opens only on voice demand. Capture never
@@ -9,6 +10,9 @@ typedef struct cpc_session cpc_session;
  * Standard PCM prepare may recover at most three overruns in a rolling second;
  * no blocking recover/resume, GPIO/MICOM or codec register API is used.
  * Kernel-stuck setup/free and the existing USB timeout remain platform limits. */
+/* Set before mic_start() to edit each 20 ms packet (16 kHz mono) before gain.
+ * Returns 1 if it changed pcm[]. `avail` = frames captured after this packet. */
+extern int (*mic_capture_tap)(int16_t *pcm, unsigned n, long avail);
 int mic_start(const char *device, cpc_session *s);
 void mic_stop(void);
 void mic_set_session(cpc_session *s); /* quiesce sender before session destruction */

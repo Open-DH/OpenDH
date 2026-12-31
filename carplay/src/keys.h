@@ -87,6 +87,8 @@ void keys_set_session(cpc_session *s);
 unsigned long keys_events(void);        /* decoded input events seen       */
 unsigned long keys_actions(void);       /* CarPlay commands forwarded      */
 int           keys_active(void);
+/* Call often: answers an input loan while the key thread is not running. */
+void          keys_idle_loan_tick(void);
 int           keys_last_code(void);     /* most recent raw key code seen    */
 
 /* Volume state maintained from the factory volume input (0..100). */
