@@ -1,0 +1,21 @@
+# OpenDH Manager - OpenDH app manifest v2 (the app manifest format).
+# Install as /home/meego/opendh/apps/manager/app.manifest beside the binary. Home
+# stays off unless you set home=1. It manages an already set up unit; it is not a
+# first-install path. The Installer app stays as the fallback. 0.3.0 reads
+# display.category, runs the consumer Welcome/Readiness/Confirmation flow and
+# shows System information.
+manifest=2
+kit=0.2
+id=manager
+name=OpenDH Manager
+sub=Apps and updates
+icon=manager
+order=55
+exec=/home/meego/opendh/apps/manager/manager
+args=
+input=touch
+optional=1
+home=0
+video=0
+leaves=back
+conformance=manager

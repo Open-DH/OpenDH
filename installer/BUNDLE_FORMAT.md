@@ -59,6 +59,10 @@ flags[]       MUST be empty. ibox_policy_change, transmits_vehicle_bus and micom
               are refused by name; any other flag is refused as unknown.
 ```
 
+Catalogs for self-updating units keep `min_installer` at the oldest base engine
+still served (0.3.6): the base installs staged changes. A component that needs a
+newer updatable engine says so with `requires` on `engine`.
+
 Optional lifecycle fields (a bundle using any of them sets `min_installer` 0.2.0):
 
 ```
@@ -67,6 +71,32 @@ requires[]      {component, min_version}: installed or in this bundle
 health[]        {id, when: install|boot, exec, args?, timeout_s 1..120}
 min_downgrade   dotted version; the oldest version a later downgrade may go to
 ```
+
+Optional, installer 0.3.7 (no `min_installer` change: an older installer refuses the
+existing file anyway):
+
+```
+legacy        [{dst, sha256[]}]: reviewed earlier builds of a shipped file. `dst` must be
+              one of this component's files. It allows an explicitly approved takeover
+              (`--adopt`); it never establishes ownership by itself
+```
+
+Optional, installer 0.3.0:
+
+```
+conflicts     [component id]: must not be installed together with this one
+display       {name, summary, description, notes, icon, category}: short strings for
+              on-screen listings only (48, 80, 600, 600, 24 and 32 characters at most)
+```
+
+A conflict works in both directions: declaring it on either component blocks the pair,
+whichever is installed first. A bundle that uses `conflicts` requires `min_installer`
+0.3.0 (the builder sets it), because an older installer ignores unknown keys and would
+not enforce it. `display` changes nothing that is written, so older installers may ignore
+it. `icon` names one of the icons the screen already has; a package supplies no image.
+
+`check` and `update` accept `--components a,b` to act on part of one package
+([CATALOG.md](CATALOG.md)). The signature still covers the whole package.
 
 `health[].exec` MUST be a file or hook the same component installs; its hash is checked
 before it runs. A nonzero exit or timeout fails it. An `install` probe runs inside the

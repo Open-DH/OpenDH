@@ -15,7 +15,9 @@
  * Lifecycle: odh_app (single copy, signals/stop file, HOME and factory buttons
  * leave with 20, Back exits 0), odh_guard (reverse camera / factory cover),
  * odh_input (key-event socket or passive evdev/run.log; never grabs), odh_gl
- * (EGL/GLES2 on the car, Xlib+Xft fallback offline).
+ *
+ * Drawing is Manager's Heritage look (opendh_apps/look), built into this binary:
+ * recovery loads nothing from Manager, Dashboard or any shared OpenDH file.
  *
  * There is no reliable parking signal for an unprivileged app; the app shows a
  * PARKED ONLY warning and requires two separate confirmations. It is a warning
@@ -34,12 +36,12 @@
 #include <unistd.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
-#include <X11/Xft/Xft.h>
 #include "odh_app.h"
 #include "odh_guard.h"
 #include "odh_input.h"
 #include "odh_push.h"
 #include "odh_ui.h"
+#include "look.h"
 #include "installer_core.h"
 #include "gdh_proc.h"
 
@@ -51,15 +53,11 @@
 #define PANEL_H 720
 #define MARGIN  44
 #define CONTENT_W (PANEL_W - 2 * MARGIN)
-#define TITLE_BASE 134
-#define BANNER_X 44
-#define BANNER_Y 152
-#define BANNER_W 1192
-#define BANNER_H 58
+#define BANNER_Y 120
 #define PANEL_X 44
-#define PANEL_Y 232
+#define PANEL_Y 192
 #define PANEL_W_IN 1192
-#define PANEL_H_IN 376
+#define PANEL_H_IN 412
 #define BTN_Y 628
 #define BTN_H 62
 #define BTN_SCAN_X 44
@@ -73,14 +71,14 @@
 #define BTN_INSTALL_X 936
 #define BTN_INSTALL_W 300
 #define CAND_X 44
-#define CAND_Y 232
+#define CAND_Y 192
 #define CAND_W 430
 #define CAND_H 56
 #define CAND_STEP 64
 #define INFO_X 500
-#define INFO_Y 232
+#define INFO_Y 192
 #define INFO_W 736
-#define INFO_H 376
+#define INFO_H 412
 #define BTN_REPAIR_X 460
 #define BTN_REPAIR_W 140
 #define BTN_ROLLBACK_X 614
@@ -88,43 +86,14 @@
 #define BTN_REMOVE_X 768
 #define BTN_REMOVE_W 140
 
-#define COLOR_OK        ODH_RGB(0x3D, 0xC9, 0x7A)
-#define COLOR_ERR       ODH_RGB(0xE8, 0x5C, 0x5C)
-#define COLOR_ERR_BG    ODH_RGB(0x38, 0x1B, 0x1B)
-#define COLOR_BANNER_BG ODH_RGB(0x36, 0x24, 0x06)
-#define COLOR_OK_BG     ODH_RGB(0x14, 0x2D, 0x22)
-
 #define SCAN_TIMEOUT_S  30.0
 #define CHECK_TIMEOUT_S 300.0
 #define STATUS_POLL_S   0.15
 #define ACTION_GUARD_S  0.50
-
-enum {
-    F_TITLE, F_SUB, F_BANNER, F_SECTION, F_H1, F_BODY, F_BODY_B,
-    F_SMALL, F_SMALL_B, F_BUTTON, F_BIG, F_PERCENT, F_HINT, F_COUNT
-};
-
-typedef struct {
-    const char *family;
-    int px;
-    int bold;
-} FontSpec;
-
-static const FontSpec FONT_SPECS[F_COUNT] = {
-    { ODH_UI_FONT_BOLD,    40, 1 },   /* F_TITLE */
-    { ODH_UI_FONT_REGULAR, 20, 0 },   /* F_SUB */
-    { ODH_UI_FONT_BOLD,    24, 1 },   /* F_BANNER */
-    { ODH_UI_FONT_BOLD,    30, 1 },   /* F_SECTION */
-    { ODH_UI_FONT_BOLD,    38, 1 },   /* F_H1 */
-    { ODH_UI_FONT_REGULAR, 24, 0 },   /* F_BODY */
-    { ODH_UI_FONT_BOLD,    26, 1 },   /* F_BODY_B */
-    { ODH_UI_FONT_REGULAR, 20, 0 },   /* F_SMALL */
-    { ODH_UI_FONT_BOLD,    20, 1 },   /* F_SMALL_B */
-    { ODH_UI_FONT_BOLD,    26, 1 },   /* F_BUTTON */
-    { ODH_UI_FONT_BOLD,    54, 1 },   /* F_BIG */
-    { ODH_UI_FONT_BOLD,    40, 1 },   /* F_PERCENT */
-    { ODH_UI_FONT_REGULAR, 18, 0 }    /* F_HINT */
-};
+#define PREVIEW_TIMEOUT_S 120.0
+#define RETAIN_COLS     80     /* one retained-list line across the panel, at T_SMALL */
+#define CONFIRM_ROWS    5
+#define LIFECYCLE_ROWS  4
 
 typedef enum {
     SCR_VIEW = 0,          /* scanning / candidates / read-only check result */
@@ -133,7 +102,9 @@ typedef enum {
     SCR_RESULT,            /* installed / restart / already up to date / failed */
     SCR_LIFECYCLE_CONFIRM, /* repair or remove: second explicit confirmation */
     SCR_LIFECYCLE_RUNNING, /* gdh rollback/uninstall child running */
-    SCR_LIFECYCLE_RESULT   /* repair/remove outcome */
+    SCR_LIFECYCLE_RESULT,  /* repair/remove outcome */
+    SCR_PAUSED,            /* --paused: safe mode after missed boots */
+    SCR_PAUSED_DONE        /* the request is written (or could not be) */
 } AppScreen;
 
 typedef enum {
@@ -148,7 +119,9 @@ typedef enum {
     IT_ROLLBACK,
     IT_REMOVE,
     IT_LIFECYCLE_RUN,
-    IT_LIFECYCLE_CANCEL
+    IT_LIFECYCLE_CANCEL,
+    IT_RESUME,
+    IT_MORE                /* next page of what stays on the car */
 } ItemKind;
 
 typedef struct {
@@ -160,14 +133,8 @@ typedef struct {
 typedef struct {
     Display *dpy;
     Window win;
-    GC gc;
     int screen;
-    Visual *vis;
-    Colormap cmap;
-    int gpu;
-    odh_gl gl;
-    XftDraw *xft;
-    XftFont *fonts[F_COUNT];
+    look ui;
 
     odh_app app;
     odh_guard guard;
@@ -233,11 +200,23 @@ typedef struct {
     char result_error[INSTALLER_TEXT_MAX];
 
     /* repair (rollback) / remove (uninstall) */
+    int resume_written;                /* --paused: 1 written, 0 could not be */
+    double last_input;                 /* --paused: idle time-out */
     int lifecycle_action;              /* 0 none, 1 rollback (repair), 2 uninstall (remove) */
     gdh_proc lifecycle_proc;
     char lifecycle_buf[8192];
     installer_lifecycle lifecycle_result;
     int lifecycle_have_result;
+
+    /* what a repair, roll back or remove leaves: `gdh preview`, read only */
+    gdh_proc preview_proc;
+    char preview_buf[16384];
+    installer_retained preview;
+    int preview_state;                 /* 0 none, 1 reading, 2 listed, 3 failed */
+    double preview_started;
+    char preview_error[INSTALLER_TEXT_MAX];
+
+    int retain_page, retain_seen;      /* every page must be shown before approval */
 } App;
 
 /* ---------------------------------------------------------------- logging --- */
@@ -265,110 +244,95 @@ static void copy_text(char *dst, size_t n, const char *src)
 
 /* ------------------------------------------------------------- drawing ------ */
 
-static void fill_rect(App *a, int x, int y, int w, int h, odh_rgb c)
+static void draw_text(App *a, int x, int y, const char *s, text_style st, uint32_t c)
 {
-    if (w <= 0 || h <= 0) return;
-    if (a->gpu) {
-        adgl_fill(&a->gl, (float)x, (float)y, (float)w, (float)h,
-                  odh_ui_f(c.r), odh_ui_f(c.g), odh_ui_f(c.b), 1.0f);
-    } else {
-        XSetForeground(a->dpy, a->gc, odh_ui_pixel(c));
-        XFillRectangle(a->dpy, a->win, a->gc, x, y, (unsigned)w, (unsigned)h);
-    }
+    text_draw(&a->ui.c, x, y, st, s, c);
 }
 
-static int text_width(App *a, int fi, const char *s)
-{
-    XGlyphInfo gi;
-    if (!s || !s[0]) return 0;
-    if (a->fonts[fi]) {
-        XftTextExtents8(a->dpy, a->fonts[fi], (const FcChar8 *)s, (int)strlen(s), &gi);
-        return (int)gi.xOff;
-    }
-    return (int)(strlen(s) * (size_t)FONT_SPECS[fi].px * 58 / 100);
-}
-
-static void draw_text(App *a, int x, int y, const char *s, int fi, odh_rgb c)
-{
-    if (!s || !s[0]) return;
-    if (a->gpu) {
-        odh_tex t;
-        memset(&t, 0, sizeof(t));
-        if (adgl_text_tex(&a->gl, &t, s, FONT_SPECS[fi].family, FONT_SPECS[fi].px) == 0) {
-            adgl_text(&a->gl, &t, (float)x, (float)y, 1.0f, c, 1.0f);
-            adgl_tex_free(&t);
-        }
-    } else if (a->xft && a->fonts[fi]) {
-        XRenderColor rc;
-        XftColor xc;
-        rc.red = (unsigned short)(c.r * 257);
-        rc.green = (unsigned short)(c.g * 257);
-        rc.blue = (unsigned short)(c.b * 257);
-        rc.alpha = 0xffff;
-        if (XftColorAllocValue(a->dpy, a->vis, a->cmap, &rc, &xc)) {
-            XftDrawString8(a->xft, &xc, a->fonts[fi], x, y, (const FcChar8 *)s, (int)strlen(s));
-            XftColorFree(a->dpy, a->vis, a->cmap, &xc);
-        }
-    } else {
-        XSetForeground(a->dpy, a->gc, odh_ui_pixel(c));
-        XDrawString(a->dpy, a->win, a->gc, x, y, s, (int)strlen(s));
-    }
-}
-
-static int wrap_cols(int px, int width)
-{
-    int cols = width * 100 / (px * 58);
-    if (cols < 8) cols = 8;
-    if (cols > INSTALLER_LINE_MAX - 2) cols = INSTALLER_LINE_MAX - 2;
-    return cols;
-}
-
-/* Draw word-wrapped text; y is the baseline of the first line. Returns the next
+/* Word-wrapped text; y is the baseline of the first line. Returns the next
  * baseline y. Never draws below `bottom`. */
-static int draw_wrapped(App *a, int x, int y, const char *text, int fi, odh_rgb c,
+static int draw_wrapped(App *a, int x, int y, const char *text, text_style st, uint32_t c,
                         int width, int line_h, int max_lines, int bottom)
 {
-    char lines[16][INSTALLER_LINE_MAX];
-    int n, shown, i;
+    int room = y > bottom ? 0 : (bottom - y) / line_h + 1;
+    if (!text || !text[0] || !room) return y;
+    return y + line_h * text_wrap(&a->ui.c, x, y, st, text, c, width, line_h,
+                                  max_lines < room ? max_lines : room, 0);
+}
+
+static int draw_centred(App *a, int y, const char *text, text_style st, uint32_t c,
+                        int max_lines, int line_h)
+{
     if (!text || !text[0]) return y;
-    n = installer_wrap_text(text, wrap_cols(FONT_SPECS[fi].px, width), lines, 16);
-    shown = n < max_lines ? n : max_lines;
-    for (i = 0; i < shown; i++) {
-        if (y > bottom) break;
-        draw_text(a, x, y, lines[i], fi, c);
-        y += line_h;
-    }
-    return y;
+    return y + line_h * text_wrap(&a->ui.c, PANEL_W / 2, y, st, text, c, 1040, line_h, max_lines, 1);
+}
+
+/* Manager's full-screen state: an icon and one headline; details go below. */
+static void hero(App *a, const char *art, const char *title, uint32_t colour)
+{
+    cv_light(&a->ui.c, PANEL_W / 2, 250, 220, colour == C_SNOW ? C_AMBER : colour, 44);
+    look_art(&a->ui, art, PANEL_W / 2 - 52, 196, 104, 255);
+    text_center(&a->ui.c, PANEL_W / 2, 354, T_TITLE, title, colour, 1160);
 }
 
 static void draw_button(App *a, const Item *it, const char *label, int focused, int danger)
 {
-    odh_rgb bg, fg;
-    int tw;
-    if (focused) {
-        bg = danger ? COLOR_ERR : ODH_UI_ACCENT;
-        fg = danger ? ODH_UI_TEXT : ODH_UI_BG;
-    } else {
-        bg = danger ? COLOR_ERR_BG : ODH_UI_CARD_HI;
-        fg = ODH_UI_TEXT;
-    }
-    fill_rect(a, it->x, it->y, it->w, it->h, bg);
-    if (focused) fill_rect(a, it->x, it->y, it->w, 4, ODH_UI_ACCENT_HI);
-    else fill_rect(a, it->x, it->y, it->w, 2, ODH_UI_BORDER);
-    tw = text_width(a, F_BUTTON, label);
-    draw_text(a, it->x + (it->w - tw) / 2, it->y + it->h / 2 + 9, label, F_BUTTON, fg);
+    look_button(&a->ui, it->x, it->y, it->w, it->h, label,
+                danger ? LOOK_DANGER : it->kind == IT_CONTINUE ? LOOK_PRIMARY : LOOK_PLAIN, focused);
 }
 
 static void draw_header(App *a)
 {
-    fill_rect(a, 0, 0, PANEL_W, PANEL_H, ODH_UI_BG);
-    draw_text(a, MARGIN, TITLE_BASE, "OpenDH Installer", F_TITLE, ODH_UI_TEXT);
-    draw_text(a, 560, TITLE_BASE - 4, "Signed USB update - data only", F_SUB, ODH_UI_TEXT_DIM);
-    fill_rect(a, BANNER_X, BANNER_Y, BANNER_W, BANNER_H, COLOR_BANNER_BG);
-    fill_rect(a, BANNER_X, BANNER_Y, 8, BANNER_H, ODH_UI_ACCENT);
-    draw_text(a, BANNER_X + 24, BANNER_Y + 38,
-              "PARKED ONLY - Do not drive. Engine off or accessory with stable power.",
-              F_BANNER, ODH_UI_ACCENT_HI);
+    look_background(&a->ui);
+    look_art(&a->ui, "mark", 40, 40, 64, 255);
+    draw_text(a, 124, 84, "OpenDH Installer", T_TITLE, C_SNOW);
+    if (a->scr == SCR_PAUSED || a->scr == SCR_PAUSED_DONE)
+        look_chip(&a->ui, 1240, 54, "Paused", C_AMBER_HI);
+    else if (a->scr == SCR_VIEW && !a->scanning && !a->scan_error)
+        look_chip(&a->ui, 1240, 54, a->candidate_count ? "Update on USB drive" : "No update drive",
+                  a->candidate_count ? C_OK : C_FAINT);
+    if (a->scr != SCR_PAUSED && a->scr != SCR_PAUSED_DONE)
+        look_banner(&a->ui, BANNER_Y,
+                    "PARKED ONLY. Do not drive. Engine off or accessory, with stable power.", 0);
+}
+
+/* -------------------------------------------------------------- retained ----- */
+
+static char retain_text[INSTALLER_RETAIN_LINES][INSTALLER_LINE_MAX];
+
+/* Lines and pages for the confirmation on screen; -1 when there is no complete
+ * list, which leaves no approval button. */
+static int retained_layout(const App *a, int *rows)
+{
+    const installer_retained *r = NULL;
+    int n;
+    if (a->scr == SCR_CONFIRM && a->candidate_count > 0) {
+        r = &a->checks[a->selected].retained;
+        *rows = CONFIRM_ROWS;
+        if (!r->count) return -1;
+    } else {
+        *rows = LIFECYCLE_ROWS;
+        if (a->scr != SCR_LIFECYCLE_CONFIRM || a->preview_state != 2) return -1;
+        r = &a->preview;
+    }
+    if (!r->count) {
+        snprintf(retain_text[0], INSTALLER_LINE_MAX, "OpenDH has no components on this car.");
+        return 1;
+    }
+    n = installer_retained_lines(r, RETAIN_COLS, retain_text, INSTALLER_RETAIN_LINES);
+    return n;
+}
+
+static int retained_pages(const App *a)
+{
+    int rows, n = retained_layout(a, &rows);
+    return n < 0 ? 0 : (n + rows - 1) / rows;
+}
+
+static int may_approve(const App *a)
+{
+    int pages = retained_pages(a);
+    return pages > 0 && a->retain_seen >= pages - 1;
 }
 
 /* ------------------------------------------------------------- items -------- */
@@ -448,7 +412,16 @@ static int screen_items(const App *a, Item *items, int max)
             n++;
         }
     } else if (a->scr == SCR_CONFIRM) {
-        if (n < max) {
+        if (retained_pages(a) > 1 && n < max) {
+            items[n].kind = IT_MORE;
+            items[n].index = 0;
+            items[n].x = BTN_SCAN_X;
+            items[n].y = BTN_Y;
+            items[n].w = BTN_SCAN_W;
+            items[n].h = BTN_H;
+            n++;
+        }
+        if (may_approve(a) && n < max) {
             items[n].kind = IT_INSTALL_NOW;
             items[n].index = 0;
             items[n].x = BTN_INSTALL_X;
@@ -486,7 +459,16 @@ static int screen_items(const App *a, Item *items, int max)
             n++;
         }
     } else if (a->scr == SCR_LIFECYCLE_CONFIRM) {
-        if (n < max) {
+        if (retained_pages(a) > 1 && n < max) {
+            items[n].kind = IT_MORE;
+            items[n].index = 0;
+            items[n].x = BTN_SCAN_X;
+            items[n].y = BTN_Y;
+            items[n].w = BTN_SCAN_W;
+            items[n].h = BTN_H;
+            n++;
+        }
+        if (may_approve(a) && n < max) {
             items[n].kind = IT_LIFECYCLE_RUN;
             items[n].index = 0;
             items[n].x = BTN_INSTALL_X;
@@ -523,6 +505,35 @@ static int screen_items(const App *a, Item *items, int max)
             items[n].h = BTN_H;
             n++;
         }
+    } else if (a->scr == SCR_PAUSED) {
+        if (n < max) {
+            items[n].kind = IT_RESUME;
+            items[n].index = 0;
+            items[n].x = BTN_CONT_X;
+            items[n].y = BTN_Y;
+            items[n].w = BTN_CONT_W;
+            items[n].h = BTN_H;
+            n++;
+        }
+        if (n < max) {
+            items[n].kind = IT_EXIT;
+            items[n].index = 0;
+            items[n].x = BTN_CANCEL_X;
+            items[n].y = BTN_Y;
+            items[n].w = BTN_CANCEL_W;
+            items[n].h = BTN_H;
+            n++;
+        }
+    } else if (a->scr == SCR_PAUSED_DONE) {
+        if (n < max) {
+            items[n].kind = IT_EXIT;
+            items[n].index = 0;
+            items[n].x = BTN_CANCEL_X;
+            items[n].y = BTN_Y;
+            items[n].w = BTN_CANCEL_W;
+            items[n].h = BTN_H;
+            n++;
+        }
     }
     /* SCR_LIFECYCLE_RUNNING offers no items: locked like SCR_UPDATING. */
     return n;
@@ -544,8 +555,9 @@ static void focus_default(App *a)
         a->focus_kind = IT_EXIT;
     else if (a->scr == SCR_LIFECYCLE_CONFIRM)
         a->focus_kind = IT_LIFECYCLE_CANCEL; /* safe default: an accidental push cancels */
-    else if (a->scr == SCR_LIFECYCLE_RESULT)
-        a->focus_kind = IT_EXIT;
+    else if (a->scr == SCR_LIFECYCLE_RESULT || a->scr == SCR_PAUSED ||
+             a->scr == SCR_PAUSED_DONE)
+        a->focus_kind = IT_EXIT;          /* an accidental push changes nothing */
     else
         a->focus_kind = IT_NONE;
     a->focus_cand = a->selected;
@@ -562,6 +574,7 @@ static void enter_screen(App *a, AppScreen s)
 {
     a->scr = s;
     a->screen_entered = odh_ui_now();
+    a->retain_page = a->retain_seen = 0;
     focus_default(a);
     a->dirty = 1;
 }
@@ -584,6 +597,57 @@ static void cancel_confirm(App *a)
 
 /* ------------------------------------------------------ repair / remove ---- */
 
+static void preview_failed(App *a, const char *msg)
+{
+    a->preview_state = 3;
+    copy_text(a->preview_error, sizeof(a->preview_error), msg);
+    a->dirty = 1;
+    logf_(a, "preview failed: %s", msg);
+}
+
+static void start_preview(App *a)
+{
+    const char *argv[8];
+    const char *what = a->lifecycle_action == 1 ? "rollback" :
+                       a->lifecycle_action == 2 ? "remove" : "recover";
+    if (a->preview_proc.running) gdh_proc_terminate(&a->preview_proc);
+    memset(&a->preview, 0, sizeof(a->preview));
+    a->preview_error[0] = 0;
+    a->preview_state = 1;
+    a->preview_started = odh_ui_now();
+    if (installer_engine_legacy(a->gdh_path)) {
+        installer_legacy_retained(&a->preview);
+        a->preview_state = 2;
+        a->screen_entered = odh_ui_now();
+        a->dirty = 1;
+        return;
+    }
+    if (installer_argv_preview(a->gdh_path, what, argv, 8) < 0 ||
+        access(a->gdh_path, X_OK) != 0 ||
+        gdh_proc_spawn(&a->preview_proc, a->gdh_path, argv, a->envp, 1,
+                       a->preview_buf, sizeof(a->preview_buf)) != 0)
+        preview_failed(a, "What this would change could not be read.");
+}
+
+static void first_error_line(const char *buf, char *out, size_t n);
+
+static void finish_preview(App *a)
+{
+    char msg[INSTALLER_TEXT_MAX];
+    installer_parse_retained(a->preview_buf, &a->preview);
+    if (a->preview_proc.exit_code == 0 && !a->preview_proc.signaled &&
+        !a->preview.dropped && a->preview.installed[0]) {
+        a->preview_state = 2;
+        a->screen_entered = odh_ui_now();      /* guard the moment approval appears */
+        logf_(a, "preview ready: %d component(s)", a->preview.count);
+    } else {
+        first_error_line(a->preview_buf, msg, sizeof(msg));
+        preview_failed(a, msg[0] ? msg : "What this would change could not be read.");
+    }
+    gdh_proc_close(&a->preview_proc);
+    a->dirty = 1;
+}
+
 static void go_lifecycle_confirm(App *a, int action)
 {
     if (a->scan_proc.running) gdh_proc_terminate(&a->scan_proc);
@@ -594,12 +658,15 @@ static void go_lifecycle_confirm(App *a, int action)
     a->lifecycle_have_result = 0;
     memset(&a->lifecycle_result, 0, sizeof(a->lifecycle_result));
     enter_screen(a, SCR_LIFECYCLE_CONFIRM);
+    start_preview(a);
     logf_(a, "%s confirmation screen",
           action == 3 ? "repair" : (action == 1 ? "roll back" : "remove"));
 }
 
 static void cancel_lifecycle_confirm(App *a)
 {
+    if (a->preview_proc.running) gdh_proc_terminate(&a->preview_proc);
+    a->preview_state = 0;
     enter_screen(a, SCR_VIEW);
 }
 
@@ -618,12 +685,12 @@ static void start_lifecycle(App *a)
     const char *argv[8];
     int argc;
     char msg[INSTALLER_TEXT_MAX];
-    if (a->scr != SCR_LIFECYCLE_CONFIRM) return;
+    if (a->scr != SCR_LIFECYCLE_CONFIRM || !may_approve(a)) return;
     if (a->lifecycle_proc.running) return;
     if (a->lifecycle_action == 1)
-        argc = installer_argv_rollback(a->gdh_path, argv, 8);
+        argc = installer_argv_rollback(a->gdh_path, a->preview.installed, argv, 8);
     else if (a->lifecycle_action == 2)
-        argc = installer_argv_uninstall(a->gdh_path, argv, 8);
+        argc = installer_argv_uninstall(a->gdh_path, a->preview.installed, argv, 8);
     else if (a->lifecycle_action == 3)
         argc = installer_argv_recover(a->gdh_path, argv, 8);
     else
@@ -839,6 +906,12 @@ static void finish_check(App *a)
           idx, a->check_proc.exit_code, a->check_proc.signaled, a->checks[idx].ok,
           a->checks[idx].bundle.id, a->checks[idx].bundle.version, a->checks[idx].bundle.key_id,
           a->checks[idx].reason_count, a->checks[idx].plan_total);
+    if (a->checks[idx].gate_line[0]) logf_(a, "check #%d %s", idx, a->checks[idx].gate_line);
+    {
+        int i;
+        for (i = 0; i < a->checks[idx].plan_count; i++)
+            logf_(a, "check #%d plan: %s", idx, a->checks[idx].plan[i]);
+    }
     a->dirty = 1;
 }
 
@@ -855,6 +928,7 @@ static void poll_update_status(App *a)
     copy_text(a->status_last_raw, sizeof(a->status_last_raw), a->status_read);
     a->status_have_last = 1;
     if (!installer_parse_status(a->status_read, &st)) return;
+    if (st.writer_pid != a->update_proc.pid) return;
     a->status = st;
     a->have_status = 1;
     if (strcmp(a->logged_phase, st.phase) != 0) {
@@ -879,10 +953,10 @@ static void update_finish_error(App *a, const char *msg)
 
 static void start_update(App *a)
 {
-    const char *argv[8];
+    const char *argv[11];
     int argc, exists = 0;
     char msg[INSTALLER_TEXT_MAX];
-    if (a->scr != SCR_CONFIRM || !can_continue(a)) return;
+    if (a->scr != SCR_CONFIRM || !can_continue(a) || !may_approve(a)) return;
     if (a->updating) return;
     a->status_initial_exists = 0;
     a->status_initial[0] = 0;
@@ -899,7 +973,9 @@ static void start_update(App *a)
     a->result_error[0] = 0;
     a->result_kind = INSTALLER_RESULT_NONE;
     a->result_valid = 0;
-    argc = installer_argv_update(a->gdh_path, a->candidates[a->selected].path, argv, 8);
+    argc = installer_argv_update(a->gdh_path, a->candidates[a->selected].path,
+                                 a->checks[a->selected].archive_sha256,
+                                 a->checks[a->selected].selection_sha256, argv, 11);
     if (argc < 0) {
         update_finish_error(a, "The update path is not safe; nothing was started.");
         return;
@@ -959,6 +1035,7 @@ static void finish_update(App *a)
     logf_(a, "update finished exit=%d signal=%d status_valid=%d kind=%d phase=%s",
           code, sig, a->result_valid, (int)a->result_kind,
           a->result_valid ? a->status.phase : "(none)");
+    if (a->result_valid && a->status.detail[0]) logf_(a, "update detail: %s", a->status.detail);
 }
 
 /* ----------------------------------------------------------- user actions --- */
@@ -983,6 +1060,14 @@ static void activate_item(App *a, const Item *it)
     case IT_EXIT:
         leave_back(a, "exit");
         break;
+    case IT_RESUME: {
+        const char *path = getenv("ODH_RESUME_REQUEST");
+        if (!path || !path[0]) path = INSTALLER_RESUME_REQUEST;
+        a->resume_written = installer_request_resume(path) == 0;
+        logf_(a, "resume request %s", a->resume_written ? "written" : "not written");
+        enter_screen(a, SCR_PAUSED_DONE);
+        break;
+    }
     case IT_INSTALL_NOW:
         start_update(a);
         break;
@@ -1004,6 +1089,16 @@ static void activate_item(App *a, const Item *it)
     case IT_LIFECYCLE_CANCEL:
         cancel_lifecycle_confirm(a);
         break;
+    case IT_MORE: {
+        int pages = retained_pages(a);
+        if (pages > 1) {
+            a->retain_page = (a->retain_page + 1) % pages;
+            if (a->retain_page > a->retain_seen) a->retain_seen = a->retain_page;
+            a->screen_entered = odh_ui_now();
+            a->dirty = 1;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -1050,10 +1145,12 @@ static void handle_key(App *a, const odh_key *k)
 {
     int step = 0;
     double now = odh_ui_now();
+    a->last_input = now;
     if (k->cls != HK_KNOB) return;
     if (a->scr == SCR_UPDATING || a->scr == SCR_LIFECYCLE_RUNNING) return;
     if ((a->scr == SCR_CONFIRM || a->scr == SCR_LIFECYCLE_CONFIRM ||
-         a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT) &&
+         a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT ||
+         a->scr == SCR_PAUSED || a->scr == SCR_PAUSED_DONE) &&
         now - a->screen_entered < ACTION_GUARD_S) return;
     if (k->code == 82 || k->code == 69) {          /* push / long push */
         if (k->code == 69) {                       /* long push is Back */
@@ -1065,7 +1162,7 @@ static void handle_key(App *a, const odh_key *k)
         activate_focus(a);
         return;
     }
-    if (k->code < 16) step = k->value > 0 ? 1 : (k->value < 0 ? -1 : 0);
+    if (k->code < 16) step = k->value;           /* every detent of a fast spin */
     else if (k->code == 72 || k->code == 75) step = -1;
     else if (k->code == 77 || k->code == 80) step = 1;
     if (step) move_focus(a, step);
@@ -1075,7 +1172,8 @@ static int tap_blocked(const App *a)
 {
     if (a->scr == SCR_UPDATING || a->scr == SCR_LIFECYCLE_RUNNING) return 1;
     return (a->scr == SCR_CONFIRM || a->scr == SCR_LIFECYCLE_CONFIRM ||
-            a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT) &&
+            a->scr == SCR_RESULT || a->scr == SCR_LIFECYCLE_RESULT ||
+            a->scr == SCR_PAUSED || a->scr == SCR_PAUSED_DONE) &&
            odh_ui_now() - a->screen_entered < ACTION_GUARD_S;
 }
 
@@ -1083,6 +1181,7 @@ static void handle_tap(App *a, int x, int y)
 {
     Item items[16];
     int n, i;
+    a->last_input = odh_ui_now();
     if (tap_blocked(a)) return;
     n = screen_items(a, items, 16);
     for (i = 0; i < n; i++) {
@@ -1145,178 +1244,108 @@ static void draw_candidate_rows(App *a)
         int y = CAND_Y + i * CAND_STEP;
         int focused = (a->focus_kind == IT_CANDIDATE && a->focus_cand == i);
         const installer_candidate *c = &a->candidates[i];
-        char name[128], size[32], status[64];
-        fill_rect(a, CAND_X, y, CAND_W, CAND_H, focused ? ODH_UI_CARD_HI : ODH_UI_CARD);
-        if (focused) fill_rect(a, CAND_X, y, 6, CAND_H, ODH_UI_ACCENT);
-        if (i == a->selected) fill_rect(a, CAND_X + CAND_W - 6, y, 6, CAND_H, ODH_UI_SECONDARY);
-        installer_fit_text(installer_basename(c->path), name, sizeof(name), 26);
-        draw_text(a, CAND_X + 20, y + 24, name, F_BODY_B, ODH_UI_TEXT);
+        char size[32], line[128];
+        const char *status = "";
+        look_card(&a->ui, CAND_X, y, CAND_W, CAND_H, 14);
+        if (i == a->selected) cv_round(&a->ui.c, CAND_X + CAND_W - 18, y + 14, 6, CAND_H - 28, 3,
+                                       C_AMBER, C_AMBER, 255);
+        if (focused) look_focus(&a->ui, CAND_X, y, CAND_W, CAND_H, 14);
+        text_fit(&a->ui.c, CAND_X + 20, y + 24, T_SMALL_B, installer_basename(c->path), C_SNOW,
+                 CAND_W - 56);
         fmt_size(c->size, size, sizeof(size));
-        if (a->checking && a->check_index == i)
-            copy_text(status, sizeof(status), "checking...");
-        else if (a->checked[i] == 1)
-            copy_text(status, sizeof(status), "ready");
-        else if (a->checked[i] == 2)
-            copy_text(status, sizeof(status), "refused");
-        else
-            status[0] = 0;
-        {
-            char line[128];
-            if (status[0])
-                snprintf(line, sizeof(line), "%s  -  %s", size, status);
-            else
-                snprintf(line, sizeof(line), "%s", size);
-            draw_text(a, CAND_X + 20, y + 46, line, F_SMALL,
-                      a->checked[i] == 1 ? COLOR_OK :
-                      (a->checked[i] == 2 ? COLOR_ERR : ODH_UI_TEXT_DIM));
-        }
+        if (a->checking && a->check_index == i) status = "checking...";
+        else if (a->checked[i] == 1) status = "ready";
+        else if (a->checked[i] == 2) status = "refused";
+        snprintf(line, sizeof(line), status[0] ? "%s  -  %s" : "%s", size, status);
+        draw_text(a, CAND_X + 20, y + 48, line, T_SMALL,
+                  a->checked[i] == 1 ? C_OK : (a->checked[i] == 2 ? C_BAD : C_DIM));
     }
     if (a->candidate_total > a->candidate_count) {
         char more[96];
         snprintf(more, sizeof(more), "Only the first %d of %d updates are shown.",
                  a->candidate_count, a->candidate_total);
-        draw_text(a, CAND_X, CAND_Y + a->candidate_count * CAND_STEP + 18, more,
-                  F_SMALL, ODH_UI_TEXT_DIM);
+        draw_text(a, CAND_X, CAND_Y + a->candidate_count * CAND_STEP + 24, more, T_SMALL, C_DIM);
     }
 }
 
 static void draw_view_no_candidates(App *a)
 {
     int y;
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, a->scan_error ? COLOR_ERR : ODH_UI_ACCENT);
-    y = PANEL_Y + 62;
     if (a->scanning) {
-        draw_text(a, PANEL_X + 34, y, "Scanning removable media...", F_H1, ODH_UI_TEXT);
-        y += 56;
-        draw_wrapped(a, PANEL_X + 34, y,
-                     "Insert the USB drive with the .gdhb update in an OpenDH folder. "
-                     "The update is checked read-only before anything can be installed.",
-                     F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 34, 4, PANEL_Y + PANEL_H_IN - 20);
+        hero(a, "usb", "Looking for an update...", C_SNOW);
+        draw_centred(a, 408,
+                     "Insert the USB drive with the .gdhb update in an OpenDH folder. It is checked "
+                     "before anything can be installed.", T_BODY, C_DIM, 3, 36);
     } else if (a->scan_error) {
-        draw_text(a, PANEL_X + 34, y, "Installer not available", F_H1, COLOR_ERR);
-        y += 56;
-        y = draw_wrapped(a, PANEL_X + 34, y, a->scan_message, F_BODY, ODH_UI_TEXT,
-                         PANEL_W_IN - 68, 34, 4, PANEL_Y + PANEL_H_IN - 30);
-        y += 12;
-        draw_wrapped(a, PANEL_X + 34, y,
-                     "No update was started and nothing was changed. Check that the installer "
-                     "is installed at the expected path, then try again.",
-                     F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 32, 3, PANEL_Y + PANEL_H_IN - 20);
+        hero(a, "warning", "Installer not available", C_BAD);
+        y = draw_centred(a, 404, a->scan_message, T_BODY, C_SILVER, 3, 36);
+        draw_centred(a, y + 16,
+                     "Nothing was started or changed. Try again. Repair and Remove are below.",
+                     T_BODY, C_DIM, 2, 36);
     } else {
-        draw_text(a, PANEL_X + 34, y, "No update found on removable media", F_H1, ODH_UI_TEXT);
-        y += 58;
-        y = draw_wrapped(a, PANEL_X + 34, y,
-                         "There is no OpenDH update on this drive. Nothing on your car was changed.",
-                         F_BODY, ODH_UI_TEXT, PANEL_W_IN - 68, 34, 3, PANEL_Y + PANEL_H_IN - 20);
-        y += 8;
-        y = draw_wrapped(a, PANEL_X + 34, y,
-                         "Put the .gdhb file in a folder named OpenDH on the USB drive and try again.",
-                         F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 34, 3, PANEL_Y + PANEL_H_IN - 20);
-        y += 8;
-        draw_wrapped(a, PANEL_X + 34, y,
-                     "PARKED ONLY: scan again while parked. HOME leaves without changing anything.",
-                     F_BODY, ODH_UI_ACCENT_HI, PANEL_W_IN - 68, 34, 3, PANEL_Y + PANEL_H_IN - 20);
+        hero(a, "usb", "No update on the USB drive", C_SNOW);
+        y = draw_centred(a, 408, "Nothing on your car was changed.", T_BODY, C_SILVER, 2, 36);
+        draw_centred(a, y + 8,
+                     "To update, put the .gdhb file in a folder named OpenDH on the drive, then scan "
+                     "again while parked.", T_BODY, C_DIM, 3, 36);
     }
 }
 
 static void draw_view_info(App *a)
 {
-    int x = INFO_X + 26, y = INFO_Y + 46;
-    int w = INFO_W - 52;
+    int x = INFO_X + 30, y = INFO_Y + 52;
+    int w = INFO_W - 60;
     int idx = a->selected;
     const installer_check *c = &a->checks[idx];
-    fill_rect(a, INFO_X, INFO_Y, INFO_W, INFO_H, ODH_UI_CARD);
-    fill_rect(a, INFO_X, INFO_Y, INFO_W, 4, ODH_UI_BORDER);
+    look_card(&a->ui, INFO_X, INFO_Y, INFO_W, INFO_H, 26);
     if (a->checking && a->check_index == idx) {
-        draw_text(a, x, y, "Checking the update...", F_SECTION, ODH_UI_TEXT);
-        y += 48;
-        draw_wrapped(a, x, y,
-                     "The file is checked read-only against its signature, this unit's build and "
-                     "the install plan. Nothing is written.",
-                     F_BODY, ODH_UI_TEXT_DIM, w, 32, 4, INFO_Y + INFO_H - 20);
+        draw_text(a, x, y, "Checking the update...", T_LARGE, C_SNOW);
+        draw_wrapped(a, x, y + 50,
+                     "The signature, this car's software version and the install plan are checked. "
+                     "Nothing is written.", T_BODY, C_DIM, w, 36, 4, INFO_Y + INFO_H - 20);
         return;
     }
     if (a->checked[idx] == 0) {
-        draw_text(a, x, y, "Not checked yet", F_SECTION, ODH_UI_TEXT);
-        y += 48;
-        draw_wrapped(a, x, y,
-                     "Select this file and press the knob (or tap it) to run the read-only check.",
-                     F_BODY, ODH_UI_TEXT_DIM, w, 32, 4, INFO_Y + INFO_H - 20);
+        draw_text(a, x, y, "Not checked yet", T_LARGE, C_SNOW);
+        draw_wrapped(a, x, y + 50, "Tap this file or push the knob on it to check it.",
+                     T_BODY, C_DIM, w, 36, 4, INFO_Y + INFO_H - 20);
         return;
     }
+    /* Key id, gate line, verdicts and plan are in the installer log, not on screen. */
     if (c->ok) {
-        char meta[256];
-        int vi, shown;
-        draw_text(a, x, y, "Update ready to install", F_SECTION, COLOR_OK);
-        y += 46;
-        snprintf(meta, sizeof(meta), "%s %s", c->bundle.id, c->bundle.version);
-        draw_text(a, x, y, meta, F_BODY_B, ODH_UI_TEXT);
-        y += 32;
-        snprintf(meta, sizeof(meta), "Signed by key %s  -  created %s",
-                 c->bundle.key_id, c->bundle.created);
-        draw_text(a, x, y, meta, F_SMALL, ODH_UI_TEXT_DIM);
-        y += 32;
-        if (c->gate_line[0]) {
-            y = draw_wrapped(a, x, y, c->gate_line, F_SMALL, ODH_UI_TEXT_DIM, w, 26, 2,
-                             INFO_Y + INFO_H - 20);
-            y += 6;
-        }
-        shown = c->verdict_count > 2 ? 2 : c->verdict_count;
-        for (vi = 0; vi < shown; vi++) {
-            draw_text(a, x, y, c->verdicts[vi], F_SMALL_B, COLOR_OK);
-            y += 26;
-        }
-        if (c->plan_total > 0 && y < INFO_Y + INFO_H - 70) {
-            int pi, take = c->plan_count > 3 ? 3 : c->plan_count;
-            y += 6;
-            draw_text(a, x, y, "Plan", F_SMALL_B, ODH_UI_TEXT);
-            y += 26;
-            for (pi = 0; pi < take; pi++) {
-                char line[INSTALLER_LINE_MAX];
-                installer_fit_text(c->plan[pi], line, sizeof(line), 52);
-                draw_text(a, x, y, line, F_SMALL, ODH_UI_TEXT_DIM);
-                y += 25;
-            }
-            if (c->plan_total > take)
-                draw_text(a, x, y, "+ more plan lines", F_SMALL, ODH_UI_TEXT_FAINT);
-        }
+        char meta[96];
+        draw_text(a, x, y, "Update ready to install", T_LARGE, C_OK);
+        snprintf(meta, sizeof(meta), "Version %s", c->bundle.version);
+        text_fit(&a->ui.c, x, y + 52, T_BODY_B, meta, C_SNOW, w);
+        y = draw_wrapped(a, x, y + 98, "Signed, and made for this car's software.", T_BODY,
+                         C_SILVER, w, 36, 2, INFO_Y + INFO_H - 20);
+        draw_wrapped(a, x, y + 16, "Nothing is written yet. Continue shows what will change.",
+                     T_BODY, C_DIM, w, 36, 3, INFO_Y + INFO_H - 20);
         return;
     }
     /* Refused / error: reasons only; there is no install action for this file. */
-    draw_text(a, x, y, c->have_bundle ? "Update refused" : "Check failed", F_SECTION, COLOR_ERR);
+    draw_text(a, x, y, c->have_bundle ? "Update refused" : "Check failed", T_LARGE, C_BAD);
     y += 46;
     if (c->have_bundle) {
         char meta[256];
-        snprintf(meta, sizeof(meta), "%s %s", c->bundle.id, c->bundle.version);
-        draw_text(a, x, y, meta, F_BODY_B, ODH_UI_TEXT);
-        y += 32;
-        snprintf(meta, sizeof(meta), "Signed by key %s  -  created %s",
-                 c->bundle.key_id, c->bundle.created);
-        draw_text(a, x, y, meta, F_SMALL, ODH_UI_TEXT_DIM);
-        y += 32;
-        if (c->gate_line[0]) {
-            y = draw_wrapped(a, x, y, c->gate_line, F_SMALL, ODH_UI_TEXT_DIM, w, 26, 2,
-                             INFO_Y + INFO_H - 20);
-            y += 6;
-        }
+        snprintf(meta, sizeof(meta), "Version %s", c->bundle.version);
+        text_fit(&a->ui.c, x, y, T_BODY_B, meta, C_SNOW, w);
+        y += 34;
     }
     {
         int i;
-        for (i = 0; i < c->reason_count && y <= INFO_Y + INFO_H - 40; i++)
-            y = draw_wrapped(a, x, y, c->reasons[i], F_BODY, ODH_UI_TEXT, w, 30, 2,
-                             INFO_Y + INFO_H - 34) + 4;
-        if (c->reasons_more > 0 && y <= INFO_Y + INFO_H - 34) {
-            draw_text(a, x, y, "More reasons are in the installer log.", F_SMALL, ODH_UI_TEXT_FAINT);
-            y += 26;
+        for (i = 0; i < c->reason_count && y <= INFO_Y + INFO_H - 46; i++)
+            y = draw_wrapped(a, x, y, c->reasons[i], T_BODY, C_SNOW, w, 32, 2,
+                             INFO_Y + INFO_H - 44) + 4;
+        if (c->reasons_more > 0 && y <= INFO_Y + INFO_H - 44) {
+            draw_text(a, x, y, "More reasons are in the installer log.", T_SMALL, C_DIM);
+            y += 28;
         }
     }
-    if (c->error[0] && y <= INFO_Y + INFO_H - 30)
-        draw_wrapped(a, x, y, c->error, F_SMALL, ODH_UI_TEXT_DIM, w, 24, 2,
-                     INFO_Y + INFO_H - 16);
-    if (y > INFO_Y + INFO_H - 30)
-        draw_text(a, x, INFO_Y + INFO_H - 16, "No install action is offered for this file.",
-                  F_SMALL_B, COLOR_ERR);
+    if (c->error[0] && y <= INFO_Y + INFO_H - 44)
+        draw_wrapped(a, x, y, c->error, T_SMALL, C_DIM, w, 26, 2, INFO_Y + INFO_H - 44);
+    draw_text(a, x, INFO_Y + INFO_H - 16, "No install action is offered for this file.",
+              T_SMALL_B, C_BAD);
 }
 
 static void draw_view(App *a)
@@ -1333,36 +1362,40 @@ static void draw_view(App *a)
     draw_buttons_view(a, items, n);
 }
 
+/* The list of what stays, goes or changes; returns nothing when it is not known. */
+static void draw_retained(App *a, int y)
+{
+    int rows, n = retained_layout(a, &rows), pages, i;
+    char line[64];
+    if (n < 0) return;
+    pages = (n + rows - 1) / rows;
+    if (pages > 1) snprintf(line, sizeof(line), "After this  (page %d of %d)",
+                            a->retain_page + 1, pages);
+    else snprintf(line, sizeof(line), "After this");
+    draw_text(a, PANEL_X + 34, y, line, T_SMALL_B, C_AMBER_HI);
+    y += 28;
+    for (i = a->retain_page * rows; i < n && i < (a->retain_page + 1) * rows; i++, y += 27)
+        text_fit(&a->ui.c, PANEL_X + 34, y, T_SMALL, retain_text[i], C_SILVER, PANEL_W_IN - 68);
+}
+
 static void draw_confirm(App *a)
 {
-    int y;
     char line[256];
     const installer_check *c = &a->checks[a->selected];
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, ODH_UI_ACCENT);
-    draw_text(a, PANEL_X + 34, PANEL_Y + 70, "PARKED ONLY", F_BIG, ODH_UI_ACCENT_HI);
-    y = PANEL_Y + 118;
-    draw_text(a, PANEL_X + 34, y, "Engine off or accessory with stable power. Do not drive.",
-              F_BODY_B, ODH_UI_TEXT);
-    y += 36;
-    draw_text(a, PANEL_X + 34, y, "Do not turn the vehicle off until the update finishes.",
-              F_BODY_B, ODH_UI_TEXT);
-    y += 38;
-    draw_wrapped(a, PANEL_X + 34, y,
-                 "The installer checks the signature and this unit's compatibility again before "
-                 "writing. If power is lost, restarting the unit recovers the transaction.",
-                 F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 28, 2, PANEL_Y + PANEL_H_IN - 110);
-    y = PANEL_Y + 258;
-    snprintf(line, sizeof(line), "Install %s %s?", c->bundle.id, c->bundle.version);
-    draw_text(a, PANEL_X + 34, y, line, F_SECTION, ODH_UI_TEXT);
-    y += 32;
-    snprintf(line, sizeof(line), "Signed by key %s", c->bundle.key_id);
-    draw_text(a, PANEL_X + 34, y, line, F_SMALL, ODH_UI_TEXT_DIM);
-    y += 30;
-    draw_wrapped(a, PANEL_X + 34, y,
-                 "Recovery: `gdh rollback` restores the previous version; `gdh uninstall --all` "
-                 "returns to factory state. A failed or interrupted update is rolled back.",
-                 F_SMALL, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 25, 2, PANEL_Y + PANEL_H_IN - 14);
+    look_card(&a->ui, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, 26);
+    draw_text(a, PANEL_X + 34, PANEL_Y + 62, "PARKED ONLY", T_HERO, C_AMBER_HI);
+    draw_text(a, PANEL_X + 34, PANEL_Y + 100,
+              "Engine off or accessory with stable power. Do not turn the car off until it "
+              "finishes.", T_BODY_B, C_SNOW);
+    snprintf(line, sizeof(line), "Install this signed update, version %s?", c->bundle.version);
+    text_fit(&a->ui.c, PANEL_X + 34, PANEL_Y + 138, T_BODY_B, line, C_SNOW, PANEL_W_IN - 68);
+    draw_text(a, PANEL_X + 34, PANEL_Y + 168,
+              "Updates or repairs what you have and puts back the Manager; nothing else is added.",
+              T_SMALL, C_DIM);
+    draw_retained(a, PANEL_Y + 206);
+    draw_text(a, PANEL_X + 34, PANEL_Y + PANEL_H_IN - 16,
+              "An interrupted install is rolled back. Roll back undoes a version change, not a "
+              "repair of damaged files.", T_SMALL, C_DIM);
     {
         Item items[8];
         int n = screen_items(a, items, 8), i;
@@ -1371,6 +1404,8 @@ static void draw_confirm(App *a)
                 draw_button(a, &items[i], "Install now", focus_matches(&items[i], a), 1);
             else if (items[i].kind == IT_CANCEL)
                 draw_button(a, &items[i], "Cancel", focus_matches(&items[i], a), 0);
+            else if (items[i].kind == IT_MORE)
+                draw_button(a, &items[i], "More", focus_matches(&items[i], a), 0);
         }
     }
 }
@@ -1382,33 +1417,22 @@ static void draw_updating(App *a)
     const char *detail = st ? installer_phase_detail(st->phase) : "Please wait.";
     int pct = st ? st->percent : 0;
     int safe = st && st->safe_to_remove;
-    int y;
     char line[64];
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, ODH_UI_ACCENT);
-    draw_text(a, PANEL_X + 34, PANEL_Y + 68, label, F_H1, ODH_UI_TEXT);
-    y = PANEL_Y + 112;
-    y = draw_wrapped(a, PANEL_X + 34, y, detail, F_BODY, ODH_UI_TEXT_DIM,
-                     PANEL_W_IN - 68, 32, 3, PANEL_Y + PANEL_H_IN - 130);
-    if (st && st->phase[0] && st->title[0]) {
-        y = draw_wrapped(a, PANEL_X + 34, y + 4, st->title, F_BODY_B, COLOR_ERR,
-                         PANEL_W_IN - 68, 30, 1, PANEL_Y + PANEL_H_IN - 110);
-    }
-    snprintf(line, sizeof(line), "Progress: %d%%", pct);
-    draw_text(a, PANEL_X + 34, PANEL_Y + 244, line, F_BODY_B, ODH_UI_TEXT);
-    fill_rect(a, PANEL_X + 34, PANEL_Y + 260, PANEL_W_IN - 68, 36, ODH_UI_BG);
+    int y;
+    hero(a, "updates", label, C_SNOW);
+    y = draw_centred(a, 396, detail, T_BODY, C_DIM, 2, 34);
+    if (st && st->phase[0] && st->title[0])
+        draw_centred(a, y, st->title, T_BODY_B, C_BAD, 1, 34);
+    cv_round(&a->ui.c, 190, 476, 900, 20, 10, C_GRAPHITE, C_GRAPHITE, 255);
     if (pct > 0)
-        fill_rect(a, PANEL_X + 34, PANEL_Y + 260, (PANEL_W_IN - 68) * pct / 100, 36,
-                  ODH_UI_ACCENT);
-    if (safe)
-        draw_text(a, PANEL_X + 34, PANEL_Y + 336, "You can remove the drive now.",
-                  F_BODY_B, COLOR_OK);
-    else
-        draw_text(a, PANEL_X + 34, PANEL_Y + 336,
-                  "Keep the drive in until this screen says it can be removed.",
-                  F_BODY, ODH_UI_TEXT_DIM);
-    draw_text(a, PANEL_X + 34, PANEL_Y + 374, "Do not turn the vehicle off during the update.",
-              F_SMALL, ODH_UI_TEXT_DIM);
+        cv_round(&a->ui.c, 190, 476, 900 * pct / 100 < 20 ? 20 : 900 * pct / 100, 20, 10,
+                 C_AMBER_TOP, C_AMBER, 255);
+    snprintf(line, sizeof(line), "Progress: %d%%", pct);
+    draw_centred(a, 532, line, T_BODY_B, C_SNOW, 1, 34);
+    if (safe) draw_centred(a, 574, "You can remove the drive now.", T_BODY_B, C_OK, 1, 34);
+    else draw_centred(a, 574, "Keep the drive in until this screen says it can be removed.",
+                      T_BODY, C_DIM, 1, 34);
+    draw_centred(a, 612, "Do not turn the vehicle off during the update.", T_SMALL, C_DIM, 1, 30);
 }
 
 static void draw_result(App *a)
@@ -1416,45 +1440,45 @@ static void draw_result(App *a)
     const char *title;
     const char *msg;
     const char *act;
-    odh_rgb tcol;
+    const char *art = "check";
+    uint32_t tcol;
     int y;
     const installer_status *st = a->result_valid ? &a->result : NULL;
     char fallback_msg[INSTALLER_TEXT_MAX];
     Item items[8];
     int n, i;
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN,
-              a->result_kind == INSTALLER_RESULT_FAILED ? COLOR_ERR : COLOR_OK);
     switch (a->result_kind) {
     case INSTALLER_RESULT_INSTALLED:
         title = "Update installed";
-        tcol = COLOR_OK;
+        tcol = C_SNOW;
         msg = "The update is installed. You can remove the drive.";
         act = "";
         break;
     case INSTALLER_RESULT_RESTART_FINISH:
         title = "Restart the unit to finish";
-        tcol = ODH_UI_ACCENT_HI;
+        tcol = C_SNOW;
+        art = "restart";
         msg = "The update is installed. Restart the unit to finish.";
         act = "If the new software does not start healthy, the previous version returns "
               "automatically at the next start.";
         break;
     case INSTALLER_RESULT_RESTART_INSTALL:
         title = "Restart the unit to install";
-        tcol = ODH_UI_ACCENT_HI;
+        tcol = C_SNOW;
+        art = "restart";
         msg = "The update is copied and checked. You can remove the drive.";
-        act = "Restart the unit to install it. The factory gate runs at that start before "
-              "anything is mounted.";
+        act = "Restart the unit to install it. The car is checked again at that start.";
         break;
     case INSTALLER_RESULT_UP_TO_DATE:
         title = "Already up to date";
-        tcol = COLOR_OK;
+        tcol = C_SNOW;
         msg = "This version is already installed. Nothing was changed.";
         act = "You can remove the drive.";
         break;
     default:
         title = (st && st->title[0]) ? st->title : "The update did not complete";
-        tcol = COLOR_ERR;
+        tcol = C_BAD;
+        art = "warning";
         if (st && st->message[0]) {
             msg = st->message;
             act = st->action[0] ? st->action : "";
@@ -1464,34 +1488,15 @@ static void draw_result(App *a)
                       "The installer did not report a result. Restart the unit; the previous "
                       "version stays in place.");
             msg = fallback_msg;
-            act = "Restart the unit if an installation was interrupted; `gdh rollback` restores "
-                  "the previous version.";
+            act = "Restart the unit if an installation was interrupted. Repair and Roll back are "
+                  "on the first screen.";
         }
         break;
     }
-    draw_text(a, PANEL_X + 34, PANEL_Y + 72, title, F_H1, tcol);
-    if (st && st->bundle[0]) {
-        char meta[160];
-        int tw;
-        snprintf(meta, sizeof(meta), "%s %s", st->bundle, st->version);
-        tw = text_width(a, F_SMALL_B, meta);
-        draw_text(a, PANEL_X + PANEL_W_IN - 34 - tw, PANEL_Y + 72, meta, F_SMALL_B,
-                  ODH_UI_TEXT_DIM);
-    }
-    y = PANEL_Y + 116;
-    y = draw_wrapped(a, PANEL_X + 34, y, msg, F_BODY_B, ODH_UI_TEXT,
-                     PANEL_W_IN - 68, 32, 3, PANEL_Y + PANEL_H_IN - 132);
+    hero(a, art, title, tcol);
+    y = draw_centred(a, 400, msg, T_BODY, C_SILVER, 3, 34);
     if (act && act[0])
-        y = draw_wrapped(a, PANEL_X + 34, y + 6, act, F_BODY, ODH_UI_TEXT_DIM,
-                         PANEL_W_IN - 68, 30, 2, PANEL_Y + PANEL_H_IN - 110);
-    if (a->result_kind == INSTALLER_RESULT_FAILED && st && st->detail[0])
-        draw_wrapped(a, PANEL_X + 34, y + 4, st->detail, F_SMALL, ODH_UI_TEXT_FAINT,
-                     PANEL_W_IN - 68, 24, 2, PANEL_Y + PANEL_H_IN - 58);
-    if (a->result_kind != INSTALLER_RESULT_FAILED)
-        draw_text(a, PANEL_X + 34, PANEL_Y + PANEL_H_IN - 26,
-                  "Recovery: `gdh rollback` restores the previous version; "
-                  "`gdh uninstall --all` returns to factory state.",
-                  F_SMALL, ODH_UI_TEXT_FAINT);
+        y = draw_centred(a, y + 6, act, T_BODY, C_DIM, 2, 34);
     n = screen_items(a, items, 8);
     for (i = 0; i < n; i++) {
         if (items[i].kind == IT_SCAN)
@@ -1506,49 +1511,54 @@ static void draw_lifecycle_confirm(App *a)
     int y;
     char label[32];
     const char *verb;
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, ODH_UI_ACCENT);
-    draw_text(a, PANEL_X + 34, PANEL_Y + 70, "PARKED ONLY", F_BIG, ODH_UI_ACCENT_HI);
-    y = PANEL_Y + 118;
+    look_card(&a->ui, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, 26);
+    draw_text(a, PANEL_X + 34, PANEL_Y + 62, "PARKED ONLY", T_HERO, C_AMBER_HI);
+    y = PANEL_Y + 102;
     draw_text(a, PANEL_X + 34, y, "Engine off or accessory with stable power. Do not drive.",
-              F_BODY_B, ODH_UI_TEXT);
-    y += 36;
+              T_BODY_B, C_SNOW);
+    y += 32;
     draw_text(a, PANEL_X + 34, y, "Do not turn the vehicle off until this finishes.",
-              F_BODY_B, ODH_UI_TEXT);
-    y += 46;
+              T_BODY_B, C_SNOW);
+    y += 42;
     switch (a->lifecycle_action) {
     case 3:
         verb = "Repair";
         draw_text(a, PANEL_X + 34, y, "Repair: finish or undo an interrupted operation?",
-                  F_SECTION, ODH_UI_TEXT);
-        y += 40;
+                  T_LARGE, C_SNOW);
+        y += 34;
         draw_wrapped(a, PANEL_X + 34, y,
                      "If a previous install, update, roll back or remove was cut off, it is "
                      "finished or safely undone. This does not change which version is "
                      "installed and does not fix files damaged outside of that.",
-                     F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 30, 4, PANEL_Y + PANEL_H_IN - 60);
+                     T_SMALL, C_DIM, PANEL_W_IN - 68, 27, 2, PANEL_Y + PANEL_H_IN - 60);
         break;
     case 1:
         verb = "Roll back";
-        draw_text(a, PANEL_X + 34, y, "Roll back: restore the previous version?", F_SECTION,
-                  ODH_UI_TEXT);
-        y += 40;
+        draw_text(a, PANEL_X + 34, y, "Roll back: restore the previous version?", T_LARGE,
+                  C_SNOW);
+        y += 34;
         draw_wrapped(a, PANEL_X + 34, y,
                      "The currently installed version is replaced by the one it upgraded from. "
                      "Nothing else on the car is touched.",
-                     F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 30, 3, PANEL_Y + PANEL_H_IN - 60);
+                     T_SMALL, C_DIM, PANEL_W_IN - 68, 27, 2, PANEL_Y + PANEL_H_IN - 60);
         break;
     default:
         verb = "Remove";
         draw_text(a, PANEL_X + 34, y, "Remove: uninstall everything OpenDH installed?",
-                  F_SECTION, ODH_UI_TEXT);
-        y += 40;
+                  T_LARGE, C_SNOW);
+        y += 34;
         draw_wrapped(a, PANEL_X + 34, y,
                      "The unit returns to factory software, and the buttons that open OpenDH go "
                      "too. Setting it up again needs a developer.",
-                     F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 30, 3, PANEL_Y + PANEL_H_IN - 60);
+                     T_SMALL, C_DIM, PANEL_W_IN - 68, 27, 2, PANEL_Y + PANEL_H_IN - 60);
         break;
     }
+    if (a->preview_state == 2)
+        draw_retained(a, PANEL_Y + 276);
+    else
+        text_fit(&a->ui.c, PANEL_X + 34, PANEL_Y + 290, T_BODY_B,
+                 a->preview_state == 3 ? a->preview_error : "Checking what stays on the car...",
+                 a->preview_state == 3 ? C_BAD : C_DIM, PANEL_W_IN - 68);
     {
         Item items[8];
         int n = screen_items(a, items, 8), i;
@@ -1556,6 +1566,8 @@ static void draw_lifecycle_confirm(App *a)
         for (i = 0; i < n; i++) {
             if (items[i].kind == IT_LIFECYCLE_RUN)
                 draw_button(a, &items[i], label, focus_matches(&items[i], a), 1);
+            else if (items[i].kind == IT_MORE)
+                draw_button(a, &items[i], "More", focus_matches(&items[i], a), 0);
             else if (items[i].kind == IT_LIFECYCLE_CANCEL)
                 draw_button(a, &items[i], "Cancel", focus_matches(&items[i], a), 0);
         }
@@ -1564,62 +1576,47 @@ static void draw_lifecycle_confirm(App *a)
 
 static void draw_lifecycle_running(App *a)
 {
-    int y;
-    char line[96];
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, ODH_UI_ACCENT);
-    snprintf(line, sizeof(line), "%s...",
-             a->lifecycle_action == 3 ? "Repairing" :
-             (a->lifecycle_action == 1 ? "Rolling back" : "Removing"));
-    draw_text(a, PANEL_X + 34, PANEL_Y + 68, line, F_H1, ODH_UI_TEXT);
-    y = PANEL_Y + 112;
-    draw_wrapped(a, PANEL_X + 34, y, "Please wait. Do not turn the vehicle off.",
-                 F_BODY, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 32, 3, PANEL_Y + PANEL_H_IN - 60);
+    hero(a, a->lifecycle_action == 3 ? "recovery" : (a->lifecycle_action == 1 ? "restart" : "trash"),
+         a->lifecycle_action == 3 ? "Repairing..." :
+         (a->lifecycle_action == 1 ? "Rolling back..." : "Removing..."), C_SNOW);
+    draw_centred(a, 408, "Please wait. Do not turn the vehicle off.", T_BODY, C_DIM, 2, 36);
 }
 
 static void draw_lifecycle_result(App *a)
 {
     const char *title;
     const char *msg;
-    odh_rgb tcol, bar;
+    const char *art = "warning";
+    uint32_t tcol = C_BAD;
     const installer_lifecycle *lc = &a->lifecycle_result;
     Item items[8];
     int n, i, y;
-    fill_rect(a, PANEL_X, PANEL_Y, PANEL_W_IN, PANEL_H_IN, ODH_UI_CARD);
     switch (lc->kind) {
     case INSTALLER_LIFECYCLE_DONE:
         title = a->lifecycle_action == 3 ? "Repair complete" :
                 (a->lifecycle_action == 1 ? "Rolled back" : "Removed");
-        tcol = COLOR_OK;
-        bar = COLOR_OK;
+        tcol = C_SNOW;
+        art = "check";
         break;
     case INSTALLER_LIFECYCLE_STAGED:
         title = "Restart the unit to finish";
-        tcol = ODH_UI_ACCENT_HI;
-        bar = ODH_UI_ACCENT;
+        tcol = C_SNOW;
+        art = "restart";
         break;
     case INSTALLER_LIFECYCLE_REFUSED:
         title = "Nothing was changed";
-        tcol = COLOR_ERR;
-        bar = COLOR_ERR;
         break;
     default:
         title = "Did not complete";
-        tcol = COLOR_ERR;
-        bar = COLOR_ERR;
         break;
     }
-    fill_rect(a, PANEL_X, PANEL_Y, 8, PANEL_H_IN, bar);
     msg = lc->message[0] ? lc->message : "No result was reported.";
-    draw_text(a, PANEL_X + 34, PANEL_Y + 72, title, F_H1, tcol);
-    y = PANEL_Y + 116;
-    y = draw_wrapped(a, PANEL_X + 34, y, msg, F_BODY_B, ODH_UI_TEXT,
-                     PANEL_W_IN - 68, 32, 4, PANEL_Y + PANEL_H_IN - 60);
+    hero(a, art, title, tcol);
+    y = draw_centred(a, 404, msg, T_BODY, C_SILVER, 4, 36);
     if (lc->kind == INSTALLER_LIFECYCLE_FAILED)
-        draw_wrapped(a, PANEL_X + 34, y + 6,
-                     "Restart the unit; `gdh status` shows whether a transaction is still "
-                     "interrupted, and `gdh recover` resumes it.",
-                     F_SMALL, ODH_UI_TEXT_DIM, PANEL_W_IN - 68, 28, 2, PANEL_Y + PANEL_H_IN - 20);
+        draw_centred(a, y + 10,
+                     "Restart the unit, then run Repair again to finish anything interrupted.",
+                     T_BODY, C_DIM, 2, 36);
     n = screen_items(a, items, 8);
     for (i = 0; i < n; i++) {
         if (items[i].kind == IT_SCAN)
@@ -1629,14 +1626,33 @@ static void draw_lifecycle_result(App *a)
     }
 }
 
+static void draw_paused(App *a)
+{
+    int asked = a->scr == SCR_PAUSED_DONE;
+    Item items[4];
+    int n, i;
+    hero(a, !asked ? "mark" : a->resume_written ? "restart" : "warning",
+         !asked ? "OpenDH is paused" :
+         a->resume_written ? "OpenDH will try again" : "Could not ask for OpenDH back", C_SNOW);
+    draw_centred(a, 408,
+                 !asked ? "The car did not finish starting twice in a row, so OpenDH stayed "
+                          "off. The factory screens work as usual. Your apps and settings "
+                          "are kept." :
+                 a->resume_written ? "Turn the car off and on again. If it does not finish "
+                                     "starting twice more, OpenDH pauses again." :
+                                     "Nothing was changed. OpenDH stays paused.",
+                 T_BODY, C_SILVER, 4, 36);
+    n = screen_items(a, items, 4);
+    for (i = 0; i < n; i++) {
+        if (items[i].kind == IT_RESUME)
+            draw_button(a, &items[i], "Turn back on", focus_matches(&items[i], a), 0);
+        else
+            draw_button(a, &items[i], asked ? "Close" : "Keep off", focus_matches(&items[i], a), 0);
+    }
+}
+
 static void draw(App *a)
 {
-    if (a->gpu) {
-        odh_rgb bg = ODH_UI_BG;
-        adgl_bind(&a->gl, NULL);
-        adgl_blend(&a->gl, ADGL_BLEND_OVER);
-        adgl_clear(&a->gl, odh_ui_f(bg.r), odh_ui_f(bg.g), odh_ui_f(bg.b));
-    }
     draw_header(a);
     switch (a->scr) {
     case SCR_VIEW: draw_view(a); break;
@@ -1646,56 +1662,18 @@ static void draw(App *a)
     case SCR_LIFECYCLE_CONFIRM: draw_lifecycle_confirm(a); break;
     case SCR_LIFECYCLE_RUNNING: draw_lifecycle_running(a); break;
     case SCR_LIFECYCLE_RESULT: draw_lifecycle_result(a); break;
+    case SCR_PAUSED:
+    case SCR_PAUSED_DONE: draw_paused(a); break;
     }
     if (a->scr == SCR_UPDATING || a->scr == SCR_LIFECYCLE_RUNNING)
-        draw_text(a, MARGIN, 710,
+        draw_text(a, MARGIN, 706,
                   "Leaving this screen does not cancel the operation. Keep the unit on.",
-                  F_HINT, ODH_UI_TEXT_FAINT);
-    else
-        draw_text(a, MARGIN, 710,
-                  "Turn the knob to move, push to select. Tap a button on screen. HOME: factory.",
-                  F_HINT, ODH_UI_TEXT_FAINT);
-    if (a->gpu) adgl_swap(&a->gl);
-    else XFlush(a->dpy);
+                  T_SMALL, C_SILVER);
+    look_present(&a->ui);
     a->dirty = 0;
 }
 
 /* --------------------------------------------------------------- setup ------ */
-
-static XftFont *open_font(App *a, const FontSpec *s)
-{
-    char pat[160];
-    XftFont *f;
-    snprintf(pat, sizeof(pat),
-             "%s:pixelsize=%d:antialias=true:rgba=none:hinting=true:hintstyle=hintslight",
-             s->family, s->px);
-    f = XftFontOpenName(a->dpy, a->screen, pat);
-    if (f) return f;
-    snprintf(pat, sizeof(pat), "Droid Sans:pixelsize=%d:antialias=true:rgba=none%s",
-             s->px, s->bold ? ":weight=bold" : "");
-    f = XftFontOpenName(a->dpy, a->screen, pat);
-    if (f) return f;
-    snprintf(pat, sizeof(pat), "DejaVu Sans:pixelsize=%d:antialias=true:rgba=none%s",
-             s->px, s->bold ? ":weight=bold" : "");
-    return XftFontOpenName(a->dpy, a->screen, pat);
-}
-
-static void load_fonts(App *a)
-{
-    int i;
-    for (i = 0; i < F_COUNT; i++) a->fonts[i] = open_font(a, &FONT_SPECS[i]);
-}
-
-static void close_fonts(App *a)
-{
-    int i;
-    for (i = 0; i < F_COUNT; i++) {
-        if (a->fonts[i]) {
-            XftFontClose(a->dpy, a->fonts[i]);
-            a->fonts[i] = NULL;
-        }
-    }
-}
 
 static void handle_xevents(App *a, odh_guard *guard, int *recheck)
 {
@@ -1715,16 +1693,85 @@ static void handle_xevents(App *a, odh_guard *guard, int *recheck)
 
 /* ---------------------------------------------------------------- main ------ */
 
-int main(void)
+#define PAUSED_WAIT_S 120    /* HOME not in front by then: try at another start */
+#define PAUSED_IDLE_S 60     /* untouched: give the screen back */
+
+/* The topmost window larger than an OSD strip is the factory HOME: never put the
+ * paused notice over a boot notice, a pop-up, a call, the camera or another source. */
+static int home_in_front(Display *dpy)
+{
+    Window r, parent, *kids = NULL;
+    unsigned int nk = 0, i;
+    int home = 0;
+    if (!XQueryTree(dpy, DefaultRootWindow(dpy), &r, &parent, &kids, &nk)) return 0;
+    for (i = nk; i-- > 0;) {                 /* top to bottom */
+        XWindowAttributes a;
+        char *name = NULL;
+        if (!XGetWindowAttributes(dpy, kids[i], &a) || a.map_state != IsViewable ||
+            a.class != InputOutput || a.width <= ODH_DISPLAY_OSD_H ||
+            a.height <= ODH_DISPLAY_OSD_H || a.x >= ODH_UI_W || a.y >= ODH_UI_H ||
+            a.x + a.width <= 0 || a.y + a.height <= ODH_DISPLAY_OSD_H)
+            continue;
+        if (!XFetchName(dpy, kids[i], &name)) name = NULL;
+        if (name && !strcmp(name, "dhavn_wm")) {
+            XFree(name);
+            continue;
+        }
+        home = name && !strcmp(name, "AppHomeMenu");
+        if (name) XFree(name);
+        break;                              /* anything unnamed is in the way too */
+    }
+    if (kids) XFree(kids);
+    return home;
+}
+
+static int ignore_xerror(Display *d, XErrorEvent *e)
+{
+    (void)d; (void)e;
+    return 0;
+}
+
+static int wait_for_home(void)
+{
+    Display *dpy = XOpenDisplay(NULL);
+    double until = odh_ui_now() + PAUSED_WAIT_S;
+    int seen = 0;
+    if (!dpy) return 0;
+    XSetErrorHandler(ignore_xerror);         /* windows come and go while we look */
+    while (seen < 3 && odh_ui_now() < until) {   /* steady for two seconds */
+        seen = home_in_front(dpy) ? seen + 1 : 0;
+        sleep(1);
+    }
+    XSetErrorHandler(NULL);
+    XCloseDisplay(dpy);
+    return seen >= 3;
+}
+
+/* Tells the boot glue that this start of the notice ended by itself. */
+static void paused_closed(void)
+{
+    const char *path = getenv("ODH_NOTICE_CLOSED");
+    if (!path || !path[0]) path = INSTALLER_NOTICE_CLOSED;
+    (void)installer_request_resume(path);
+}
+
+int main(int argc, char **argv)
 {
     static App a;
     App *ap = &a;
     char msg[INSTALLER_TEXT_MAX];
-    double next_check = 0, presented = -1;
+    double next_check = 0, presented = -1, shown_at = -1;
+    int shown_scr = -1;                  /* the screen on the glass */
     const char *env_gdh, *env_status;
+    int paused = argc == 2 && !strcmp(argv[1], "--paused");
 
+    if (paused && !wait_for_home()) {    /* before the single-instance lock */
+        paused_closed();
+        return 0;
+    }
     memset(ap, 0, sizeof(*ap));
-    if (odh_app_init(&ap->app, APP_ID, ODH_APP_SINGLE | ODH_APP_PDEATHSIG, stdout) != 0)
+    if (odh_app_init(&ap->app, APP_ID, paused ? ODH_APP_SINGLE : ODH_APP_SINGLE | ODH_APP_PDEATHSIG,
+                     stdout) != 0)
         return ODH_EXIT_ERROR;
     if (geteuid() == 0) {
         /* The applet is a meego app: gdh's mutating commands refuse root, and the
@@ -1740,8 +1787,6 @@ int main(void)
         return odh_app_finish(&ap->app);
     }
     ap->screen = DefaultScreen(ap->dpy);
-    ap->vis = DefaultVisual(ap->dpy, ap->screen);
-    ap->cmap = DefaultColormap(ap->dpy, ap->screen);
     if (odh_guard_camera_up(ap->dpy)) {
         odh_app_leave(&ap->app, ODH_LEAVE_CAMERA, "camera up at start");
         XCloseDisplay(ap->dpy);
@@ -1751,21 +1796,24 @@ int main(void)
         XSetWindowAttributes swa;
         memset(&swa, 0, sizeof(swa));
         swa.override_redirect = True;
-        swa.background_pixel = odh_ui_pixel(ODH_UI_BG);
+        swa.background_pixel = C_CHARCOAL;
         swa.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask | StructureNotifyMask;
         ap->win = XCreateWindow(ap->dpy, DefaultRootWindow(ap->dpy), 0, 0, ODH_UI_W, ODH_UI_H,
                                 0, CopyFromParent, InputOutput, CopyFromParent,
                                 CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
     }
     XStoreName(ap->dpy, ap->win, APP_WINDOW);
-    ap->gc = XCreateGC(ap->dpy, ap->win, 0, NULL);
+    if (paused) alarm(PAUSED_IDLE_S + 30);  /* a hang in set-up must not hold the screen */
     XMapRaised(ap->dpy, ap->win);
     XSync(ap->dpy, False);
     odh_guard_init(&ap->guard, ap->dpy, ap->win);
-    ap->gpu = adgl_init(&ap->gl, ap->dpy, ap->screen, ap->win, ODH_UI_W, ODH_UI_H) == 0;
-    load_fonts(ap);
-    if (!ap->gpu) ap->xft = XftDrawCreate(ap->dpy, ap->win, ap->vis, ap->cmap);
-    printf("[odh] %s renderer: %s\n", APP_ID, ap->gpu ? "odh_gl (EGL/GLES2)" : "Xlib/Xft fallback");
+    if (look_open(&ap->ui, ap->dpy, ap->win) != 0) {
+        if (paused) paused_closed();
+        odh_app_leave(&ap->app, ODH_LEAVE_ERROR, "cannot draw");
+        XCloseDisplay(ap->dpy);
+        return odh_app_finish(&ap->app);
+    }
+    printf("[odh] %s renderer: software (Heritage)\n", APP_ID);
     fflush(stdout);
     odh_input_open(&ap->in, APP_ID, stdout);
     odh_frame_init(&ap->fr, APP_ID, stdout, 30);
@@ -1773,6 +1821,7 @@ int main(void)
     env_gdh = getenv("ODH_GDH");
     env_status = getenv("ODH_GDH_STATUS");
     installer_default_gdh_path(env_gdh, ap->gdh_path, sizeof(ap->gdh_path));
+    installer_set_legacy(installer_engine_legacy(ap->gdh_path));
     installer_default_status_path(env_status, ap->status_path, sizeof(ap->status_path));
     if (!installer_status_path_valid(ap->status_path)) {
         logf_(ap, "warning: unsafe status path ignored: %s", ap->status_path);
@@ -1789,11 +1838,14 @@ int main(void)
         snprintf(msg, sizeof(msg), "The installer path is not safe: %s", ap->gdh_path);
         enter_screen(ap, SCR_VIEW);
         scan_error_show(ap, msg);
+    } else if (paused) {
+        enter_screen(ap, SCR_PAUSED);
     } else {
         start_scan(ap);
     }
     ap->in.require_release = 1;
     ap->dirty = 1;
+    ap->last_input = odh_ui_now();
 
     while (!odh_app_should_stop(&ap->app)) {
         struct pollfd pfd[2];
@@ -1814,6 +1866,11 @@ int main(void)
             pfd[1].events = POLLIN;
             pfd[1].revents = 0;
             nfds = 2;
+        } else if (ap->preview_proc.running && ap->preview_proc.out_fd >= 0) {
+            pfd[1].fd = ap->preview_proc.out_fd;
+            pfd[1].events = POLLIN;
+            pfd[1].revents = 0;
+            nfds = 2;
         } else if (ap->lifecycle_proc.running && ap->lifecycle_proc.out_fd >= 0) {
             pfd[1].fd = ap->lifecycle_proc.out_fd;
             pfd[1].events = POLLIN;
@@ -1822,12 +1879,22 @@ int main(void)
         }
         (void)poll(pfd, (nfds_t)nfds, 50);
 
+        if (paused) {
+            if (odh_ui_now() - ap->last_input > PAUSED_IDLE_S &&
+                (ap->scr == SCR_PAUSED || ap->scr == SCR_PAUSED_DONE)) {
+                leave_back(ap, "idle");
+                break;
+            }
+            alarm(PAUSED_IDLE_S + 30);   /* a hung loop must not hold the screen */
+        }
+
         handle_xevents(ap, &ap->guard, &recheck);
         if (ap->app.reason) break;
 
         if (nfds == 2 && (pfd[1].revents & (POLLIN | POLLHUP | POLLERR))) {
             if (ap->scan_proc.running) gdh_proc_drain(&ap->scan_proc);
             else if (ap->check_proc.running) gdh_proc_drain(&ap->check_proc);
+            else if (ap->preview_proc.running) gdh_proc_drain(&ap->preview_proc);
             else if (ap->lifecycle_proc.running) gdh_proc_drain(&ap->lifecycle_proc);
         }
 
@@ -1848,6 +1915,14 @@ int main(void)
                 check_error_show(ap, idx, "The compatibility check timed out; nothing was changed.");
             }
         }
+        if (ap->preview_proc.running) {
+            if (gdh_proc_poll(&ap->preview_proc)) {
+                finish_preview(ap);
+            } else if (odh_ui_now() - ap->preview_started > PREVIEW_TIMEOUT_S) {
+                gdh_proc_terminate(&ap->preview_proc);
+                preview_failed(ap, "Reading the installed software timed out.");
+            }
+        }
         if (ap->lifecycle_proc.running) {
             if (gdh_proc_poll(&ap->lifecycle_proc)) {
                 finish_lifecycle(ap);
@@ -1862,12 +1937,22 @@ int main(void)
             }
         }
 
-        while (!ap->app.reason && odh_input_poll(&ap->in, &k))
-            if (!odh_app_key(&ap->app, k.cls, k.code) && !ap->dirty && !recheck) handle_key(ap, &k);
-        if (ap->dirty || recheck || tap_blocked(ap)) {
-            ap->tap.armed = 0;
-            odh_input_disarm(&ap->in);
+        /* Turns for as long as the drawn screen is up, one press, only on what has been drawn. */
+        {
+            int may_press = !ap->dirty && !recheck;
+            while (!ap->app.reason && odh_input_poll(&ap->in, &k)) {
+                int press = k.code == 82 || k.code == 69;
+                if (odh_app_key(&ap->app, k.cls, k.code) || (int)ap->scr != shown_scr ||
+                    ap->screen_entered != shown_at || (press && !may_press))
+                    continue;
+                handle_key(ap, &k);
+                if (press) may_press = 0;
+            }
         }
+        if (ap->dirty || recheck || tap_blocked(ap)) ap->tap.armed = 0;
+        /* A knob held down stays ours through a repaint; only another screen forgets it. */
+        if ((int)ap->scr != shown_scr || ap->screen_entered != shown_at || recheck || tap_blocked(ap))
+            odh_input_disarm(&ap->in);
         if (ap->app.reason) break;
 
         if (recheck || odh_ui_now() >= next_check) {
@@ -1881,7 +1966,8 @@ int main(void)
         }
         if (ap->dirty) {
             draw(ap);
-            if ((ap->scr == SCR_CONFIRM || ap->scr == SCR_LIFECYCLE_CONFIRM) &&
+            if ((ap->scr == SCR_CONFIRM || ap->scr == SCR_LIFECYCLE_CONFIRM ||
+                 ap->scr == SCR_PAUSED) &&
                 presented != ap->screen_entered) {
                 /* A contact made during a slow draw belongs to the previous page. */
                 XEvent stale;
@@ -1891,10 +1977,13 @@ int main(void)
                 odh_input_disarm(&ap->in);
                 presented = ap->screen_entered = odh_ui_now();
             }
+            shown_scr = (int)ap->scr;
+            shown_at = ap->screen_entered;
             odh_frame_tick(&ap->fr);
         }
     }
 
+    if (paused) paused_closed();
     odh_app_hide(&ap->app, NULL, NULL, ap->dpy, ap->win);
     /* Teardown. An update child is deliberately left to finish in the background
      * (setsid + /dev/null stdio; its progress/result is in update-status.json).
@@ -1908,6 +1997,8 @@ int main(void)
     }
     if (ap->scan_proc.running) gdh_proc_terminate(&ap->scan_proc);
     if (ap->check_proc.running) gdh_proc_terminate(&ap->check_proc);
+    if (ap->preview_proc.running) gdh_proc_terminate(&ap->preview_proc);
+    gdh_proc_close(&ap->preview_proc);
     gdh_proc_finish_background(&ap->lifecycle_proc);
     gdh_proc_close(&ap->scan_proc);
     gdh_proc_close(&ap->check_proc);
@@ -1915,10 +2006,7 @@ int main(void)
     gdh_proc_close(&ap->lifecycle_proc);
 
     odh_input_close(&ap->in);
-    if (ap->gpu) adgl_free(&ap->gl);
-    if (ap->xft) XftDrawDestroy(ap->xft);
-    close_fonts(ap);
-    XFreeGC(ap->dpy, ap->gc);
+    look_close(&ap->ui);
     XDestroyWindow(ap->dpy, ap->win);
     XCloseDisplay(ap->dpy);
     return odh_app_finish(&ap->app);

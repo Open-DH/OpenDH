@@ -8,14 +8,15 @@ import re
 import subprocess
 import sys
 
-from . import VERSION, gate, lifecycle, probe as probe_mod, txn, update as update_mod
+from . import VERSION, catalog, compat, core, gate, lifecycle, probe as probe_mod, retain, txn, update as update_mod
 from .bundle import deps_exact, load_trusted, open_bundle, write_tar
 from .errors import (EXIT_OK, EXIT_RECOVERED, EXIT_VERIFY, FaultInjected, GdhError, Incompatible,
                      Refused, VerifyFailure)
+from .sha import sha256_bytes, sha256_file
 from .policy import ALLOWED_OVERLAY_PREFIXES, FIXTURE_KEY_ID
 from .state import STATE_REL, Store, atomic_write
 from .messages import explain
-from .util import dumps, err, host_path, loads, out, stamp, to_bytes, utcnow
+from .util import PY3, dumps, err, host_path, loads, out, stamp, to_bytes, utcnow
 
 PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_MEDIA = update_mod.DEFAULT_MEDIA
@@ -76,7 +77,34 @@ def load_verified(store, opts, path):
         raise Refused("no trusted keys configured (see installer/trusted_keys/README.md)")
     b = open_bundle(path)
     b.verify(keys)
+    expected = getattr(opts, "expected_sha256", None)
+    if expected is not None and sha256_file(path) != expected:
+        raise Refused("the reviewed package changed. Check the drive and review again")
+    select_components(b, opts)
     return b
+
+
+def selected_ids(opts):
+    text = getattr(opts, "components", None)
+    if text is None:
+        return None
+    ids = sorted(set(i for i in text.split(",") if i))
+    if not ids:
+        raise Refused("--components needs at least one component id")
+    return ids
+
+
+def select_components(b, opts):
+    """Act on a subset of a verified package.  The signature covers the whole
+    package; every gate, dependency and space check then runs on the subset."""
+    ids = selected_ids(opts)
+    if ids is None:
+        return
+    have = dict((c["id"], c) for c in b.manifest["components"])
+    for i in ids:
+        if i not in have:
+            raise Refused("this package has no component %s" % i, "no-update-found")
+    b.manifest["components"] = [c for c in b.manifest["components"] if c["id"] in ids]
 
 
 def run_gate(store, opts, b):
@@ -146,7 +174,9 @@ def _plan(store, opts, args, verb):
         raise Incompatible("unsupported or unproven unit: nothing was changed")
     if opts.allow_unproven:
         out("WARNING: --allow-unproven is a development override")
-    plan = txn.make_plan(store, b, pr, opts.allow_downgrade)
+    if verb != "install" and opts.adopt:
+        raise Refused("existing files are taken over only by `gdh install --adopt`")
+    plan = txn.make_plan(store, b, pr, opts.allow_downgrade, opts.adopt)
     for line in txn.describe_plan(plan):
         out(line)
     if not plan["noop"]:
@@ -157,8 +187,105 @@ def _plan(store, opts, args, verb):
     return b, plan
 
 
+def installed_selection(store, b):
+    """--keep-selection: what is installed, plus the Manager; None on a bare unit."""
+    have = (store.read_state() or {}).get("components", {})
+    if not have:
+        return None
+    offered = dict((c["id"], c) for c in b.manifest["components"])
+    ids = set(c for c in offered if c in have or c == "manager")
+    added = list(ids)
+    while added:          # what a newer version now needs comes with it
+        for req in offered[added.pop()].get("requires", []):
+            need = req["component"]
+            if need in offered and need not in ids:
+                ids.add(need)
+                added.append(need)
+    ids = sorted(ids)
+    if not ids:
+        raise Refused("nothing on this drive updates what is installed", "no-update-found")
+    return ids
+
+
+def damaged(store, cid):
+    """True when an installed app's files no longer match what was recorded."""
+    rec = (store.read_state() or {}).get("components", {}).get(cid)
+    return bool(rec and txn.installed_integrity(store, {"components": {cid: rec}}, modes=True))
+
+
+def refuse_other_version_repair(store, b, ids):
+    """A damaged app is put back only from its installed version: say so."""
+    have = (store.read_state() or {}).get("components", {})
+    for c in b.manifest["components"]:
+        rec = have.get(c["id"])
+        if c["id"] in ids and rec and rec["version"] != c["version"] and damaged(store, c["id"]):
+            raise Refused("%s %s is damaged and this drive has %s; use the drive that installed %s"
+                          % (c["id"], rec["version"], c["version"], rec["version"]),
+                          "repair-version")
+
+
+def damaged_plans(store, opts, path, b):
+    """[(bundle, plan)] for installed apps in `b` whose files this exact version can
+    put back."""
+    have = (store.read_state() or {}).get("components", {})
+    found = []
+    same = [c["id"] for c in b.manifest["components"]
+            if have.get(c["id"], {}).get("version") == c["version"] and damaged(store, c["id"])]
+    for cid in same:
+        one = optparse.Values(dict(vars(opts), components=cid))
+        part = load_verified(store, one, path)
+        plan = txn.make_restore_plan(store, part)
+        if plan["entries"] or plan["hooks"]:
+            found.append((part, plan))
+    return found
+
+
+def selection_key(store, ids):
+    # A bare install means all components. Do not let approval for a subset
+    # silently widen if a concurrent removal changes installed_selection().
+    # The installed set is part of it: the retained list shown was made from it.
+    text = "bare" if ids is None else "installed:" + ",".join(ids)
+    return sha256_bytes((text + "\n" + retain.digest(retain.installed(store))).encode("utf-8"))
+
+
+def print_retained(store, components, repairs=()):
+    """The set this change leaves behind, and what an approval must still match."""
+    for text in retain.of_bundle(store, components, repairs):
+        out(text)
+    out("installed-sha256 " + retain.digest(retain.installed(store)))
+
+
 def cmd_check(store, opts, args):
-    _plan(store, opts, args, "check")
+    retain.require_installed(store, opts.expected_installed)
+    if opts.keep_selection and len(args) == 1:
+        if not opts.expected_sha256 and os.path.isfile(args[0]):
+            opts.expected_sha256 = sha256_file(args[0])
+        b = load_verified(store, opts, args[0])
+        ids = installed_selection(store, b)
+        out_key = selection_key(store, ids)
+        if ids:
+            opts.components = ",".join(ids)
+            b = load_verified(store, opts, args[0])
+            refuse_other_version_repair(store, b, ids)
+            repairs = damaged_plans(store, opts, args[0], b)
+            if repairs:
+                summarize(b)          # the Installer app requires this line
+                res = run_gate(store, opts, b)[1]
+                print_gate(res)
+                if not res["ok"]:
+                    raise Incompatible("; ".join(res["reasons"]))
+                print_retained(store, b.manifest["components"],
+                               [c["id"] for part, _plan_ in repairs
+                                for c in part.manifest["components"]])
+                out("selection-sha256 " + out_key)
+                out("archive-sha256 " + opts.expected_sha256)
+                out("check OK: damaged files will be put back first; no writes were made")
+                return EXIT_OK
+    checked = _plan(store, opts, args, "check")[0]
+    print_retained(store, checked.manifest["components"])
+    if opts.keep_selection:
+        out("selection-sha256 " + out_key)
+        out("archive-sha256 " + opts.expected_sha256)
     out("check OK: no writes were made")
     return EXIT_OK
 
@@ -279,15 +406,133 @@ def _install_locked(store, opts, args, b, progress=None):
     # Re-plan under the lock: another gdh may have changed the tree after the
     # preflight.  A gate/plan refusal here still leaves no state behind.
     with store.lock():
+        return _install_under_lock(store, opts, args, confirmed_bundle, progress)
+
+
+def touches_factory_screens(store, b):
+    """True when installing `b` changes, or could change, a factory screen."""
+    have = (store.read_state() or {}).get("components", {})
+    return any(c.get("overlays") or have.get(c["id"], {}).get("overlays")
+               for c in b.manifest["components"])
+
+
+def _install_under_lock(store, opts, args, confirmed_bundle, progress, live=False):
+    if not live:
         require_unmounted(store)
-        b, plan = _plan(store, opts, args, "install")
-        if (b.key_id, b.signed_digest) != confirmed_bundle:
-            raise Refused("signed bundle changed after confirmation; run check again")
-        if plan["noop"]:
-            return None
-        txn.install(store, b, plan, progress)
-        update_mod.clear_staged(store)
-        return store.read_state()
+    retain.require_installed(store, opts.expected_installed)
+    b, plan = _plan(store, opts, args, "install")
+    if (b.key_id, b.signed_digest) != confirmed_bundle:
+        raise Refused("signed bundle changed after confirmation; run check again")
+    if plan["noop"]:
+        return None
+    txn.install(store, b, plan, progress)
+    update_mod.clear_staged(store)
+    return store.read_state()
+
+
+def cmd_restore(store, opts, args):
+    """Put an installed component's damaged files back from its own package."""
+    if len(args) != 1 or selected_ids(opts) is None:
+        raise Refused("usage: gdh restore BUNDLE --components ID[,ID]")
+    # Only a component's own files and hooks are written, never a factory UI
+    # target, so this is safe in the normal running state with overlays mounted.
+
+    retain.require_installed(store, opts.expected_installed)
+
+    def planned():
+        b = load_verified(store, opts, args[0])
+        select_components(b, opts)
+        res = run_gate(store, opts, b)[1]
+        print_gate(res)
+        if not res["ok"]:
+            raise Incompatible("unsupported or unproven unit: nothing was changed")
+        return b, txn.make_restore_plan(store, b)
+
+    b, plan = planned()
+    wanted = plan["entries"] + plan["hooks"]
+    if not wanted:
+        out("nothing to restore: the installed files match this package")
+        return EXIT_OK
+    for e in wanted:
+        out("  restore %s (%s)" % (e["abs"], e["problem"]))
+    confirm(opts)
+    with store.lock():
+        retain.require_installed(store, opts.expected_installed)
+        b, plan = planned()
+        kept = txn.restore(store, b, plan)
+    out("restored %d file(s)" % len(plan["entries"] + plan["hooks"]))
+    if kept:
+        out("the replaced files were kept in %s" % kept)
+    return EXIT_OK
+
+
+def staged_expectation(opts):
+    if opts.expected_installed is None:
+        return {}
+    return {"expected_installed": opts.expected_installed}
+
+
+def cmd_preview(store, opts, args):
+    """What a removal, roll back or recovery leaves behind. Writes nothing."""
+    what, ids = (args[0] if args else ""), args[1:]
+    if what == "uninstall" and (opts.all or ids) and not (opts.all and ids):
+        lines = retain.of_removal(store, None if opts.all else ids)
+        if not opts.all:
+            txn.check_keeps_recovery(store, remove=ids)
+            lifecycle.check_component_graph(dict(
+                (k, v) for k, v in retain.installed(store).items() if k not in ids))
+    elif what == "rollback" and not ids:
+        lines = retain.of_rollback(store)
+        txn.check_keeps_recovery(store, rolling_back=True)
+    elif what == "recover" and not ids:
+        lines = retain.current(store)
+        journal = store.journal()
+        out("interrupted " + (journal.get("kind") if journal else "none"))
+    else:
+        raise Refused("usage: gdh preview uninstall ID.. | uninstall --all | rollback | recover")
+    for text in lines:
+        out(text)
+    out("installed-sha256 " + retain.digest(retain.installed(store)))
+    return EXIT_OK
+
+
+def cmd_compat(store, opts, args):
+    """Report files already here that this package would use. Writes nothing."""
+    if len(args) != 1:
+        raise Refused("usage: gdh compat BUNDLE [--components a,b]")
+    b = load_verified(store, opts, args[0])
+    summarize(b)
+    res = run_gate(store, opts, b)[1]
+    print_gate(res)
+    state = store.read_state()
+    blocked = False
+    if store.journal() is not None:
+        out("problem\tan interrupted change is present; recover it first")
+        blocked = True
+    for target in mounted_overlay_targets(store):
+        known = [o for c in (state or {}).get("components", {}).values()
+                 for o in c.get("overlays", {}) if o == target]
+        if not known:
+            out("problem\ta factory screen is replaced by something gdh did not install: %s; "
+                "installing needs a start without it" % target)
+            blocked = True
+    for comp in b.manifest["components"]:
+        disposition, rows, token, blockers = compat.inspect(store, comp, state)
+        out("component\t%s\t%s" % (comp["id"], disposition))
+        for dst, kind, detail in rows:
+            out("path\t%s\t%s\t%s\t%s" % (comp["id"], dst, kind, detail))
+        for text in blockers:
+            out("blocker\t%s\t%s" % (comp["id"], text))
+        if token:
+            out("approve\t%s\t--adopt %s=%s" % (comp["id"], comp["id"], token))
+        blocked = blocked or disposition == "blocked"
+    shipped = set(f["dst"] for c in b.manifest["components"] for f in c["files"] + c["hooks"])
+    for path, label in compat.KNOWN_UNMANAGED:
+        if path not in shipped and os.path.lexists(store.h(path)):
+            out("untouched\t%s\t%s" % (path, label))
+    out("compat OK: no writes were made" if res["ok"] and not blocked
+        else "compat: review needed; no writes were made")
+    return EXIT_OK if res["ok"] and not blocked else Refused.code
 
 
 def cmd_uninstall(store, opts, args):
@@ -299,16 +544,28 @@ def cmd_uninstall(store, opts, args):
             return EXIT_OK
         raise Refused("nothing is installed (no state.json)")
     confirm(opts)
+    retain.require_installed(store, opts.expected_installed)
     if opts.at_restart and overlay_is_mounted(store):
         if not opts.all and not args:
             raise Refused("name a component or use --all")
         with store.lock():
-            update_mod.stage(store, "uninstall", all=bool(opts.all), components=list(args))
+            if not opts.all:
+                # Refuse now what would only be refused after the restart.
+                state = store.read_state() or store.empty_state()
+                for i in args:
+                    if i not in state["components"]:
+                        raise Refused("component %s is not installed" % i)
+                txn.check_keeps_recovery(store, remove=args)
+                lifecycle.check_component_graph(dict(
+                    (k, v) for k, v in state["components"].items() if k not in args))
+            update_mod.stage(store, "uninstall", all=bool(opts.all), components=list(args),
+                             **staged_expectation(opts))
         out("will be removed at the next start; restart the unit")
         return EXIT_OK
     require_unmounted(store)
     with store.lock():
         require_unmounted(store)
+        retain.require_installed(store, opts.expected_installed)
         txn.uninstall(store, args, all_=opts.all)
         update_mod.clear_staged(store)
     out("uninstalled; tracked files were verified against their pre-install records")
@@ -319,14 +576,17 @@ def cmd_rollback(store, opts, args):
     if not store.slot_numbers():
         raise Refused("no rollback slot available")
     confirm(opts)
+    retain.require_installed(store, opts.expected_installed)
     if opts.at_restart and overlay_is_mounted(store):
         with store.lock():
-            update_mod.stage(store, "rollback")
+            txn.check_keeps_recovery(store, rolling_back=True)
+            update_mod.stage(store, "rollback", **staged_expectation(opts))
         out("the previous version will be restored at the next start; restart the unit")
         return EXIT_OK
     require_unmounted(store)
     with store.lock():
         require_unmounted(store)
+        retain.require_installed(store, opts.expected_installed)
         txn.rollback(store)
         update_mod.clear_staged(store)
     out("rolled back to the previous slot")
@@ -491,13 +751,50 @@ def auto_rollback(store, why):
         lifecycle.history(store, "factory-reset", why=why, detail=str(error)[:300])
 
 
+STARTUP_PREF = "/home/meego/.gdh-manager/startup"
+STARTUP_APPLIED = "/home/meego/.gdh/startup-applied"
+
+
+def startup_mode(store):
+    """The owner's choice in the Manager. Anything but exactly "mode manual"
+    is standard, so a damaged file never holds back what used to start."""
+    try:
+        with open(store.h(STARTUP_PREF), "rb") as f:
+            return "manual" if f.read(64) == b"mode manual\n" else "standard"
+    except (IOError, OSError):
+        return "standard"
+
+
+def _record_startup(store, mode):
+    """Tell the Manager which mode this start honoured. Best effort."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            boot = f.read().strip()
+        path = store.h(STARTUP_APPLIED)
+        if not os.path.isdir(os.path.dirname(path)):
+            os.makedirs(os.path.dirname(path))
+        with open(path + ".tmp", "w") as f:
+            f.write("mode %s\nboot %s\n" % (mode, boot))
+        os.rename(path + ".tmp", path)
+    except (IOError, OSError) as e:
+        out("could not record the startup mode: %s" % e)
+
+
 def start_hooks(store):
-    """Start every installed boot/autostart hook whose bytes are still ours."""
+    """Start every installed boot/autostart hook whose bytes are still ours.
+    Manual startup holds back "autostart" hooks only; "boot" hooks carry the
+    Home shortcut and repair service and always start."""
     state = store.read_state() or {"components": {}}
+    mode = startup_mode(store)
+    if state["components"]:          # an untouched unit stays untouched
+        _record_startup(store, mode)
     failed = 0
     for cid in sorted(state["components"]):
         for dst, rec in sorted(state["components"][cid].get("hooks", {}).items()):
             if rec.get("kind") not in ("boot", "autostart"):
+                continue
+            if mode == "manual" and rec.get("kind") == "autostart":
+                out("manual startup: %s not started" % dst)
                 continue
             if store.file_hash(dst) != rec["sha256"]:
                 out("hook %s was modified; not started" % dst)
@@ -574,6 +871,7 @@ def run_staged(store, opts):
                                echo=out)
     action = doc.get("action")
     try:
+        retain.require_installed(store, doc.get("expected_installed"))
         if action == "uninstall":
             txn.uninstall(store, doc.get("components") or [], all_=bool(doc.get("all")))
             status.set("removed", 100, done=True, ok=True)
@@ -582,8 +880,14 @@ def run_staged(store, opts):
             status.set("rolled-back", 100, done=True, ok=True)
         elif action == "install":
             path = store.p("inbox", os.path.basename(str(doc.get("file"))))
+            if doc.get("components"):
+                opts.components = ",".join(doc["components"])
+            # The already accepted legacy format lacks this field.
+            if "expected_sha256" in doc:
+                opts.expected_sha256 = doc["expected_sha256"]
             b = load_verified(store, opts, path)
-            status.data.update(bundle=b.manifest["id"], version=b.manifest["version"])
+            status.data.update(bundle=b.manifest["id"], version=b.manifest["version"],
+                               selected_versions=update_mod.selection(b))
             pr, res = run_gate(store, opts, b)
             if not res["ok"]:
                 raise Incompatible("; ".join(res["reasons"]))
@@ -668,20 +972,31 @@ def cmd_update(store, opts, args):
     """Consumer flow: find, copy, verify, (drive may go), install, report."""
     if args:
         raise Refused("usage: gdh update [--media GLOB] [--bundle FILE]")
-    status = update_mod.Status(store, status_path(store, opts),
-                               echo=out)
-    try:
-        return _update(store, opts, status)
-    except FaultInjected:
-        raise
-    except GdhError as e:
-        info = status.fail(e.reason, str(e)[:300])
-        err("gdh: %s" % e)
-        out("%s. %s %s" % (info["title"], info["message"], info["action"]))
-        return e.code
+    # Only the active writer publishes progress or drive removal advice.
+    with store.lock():
+        if update_mod.read_staged(store) is not None:
+            raise Refused("a change is waiting for restart. Restart before updating again")
+        status = update_mod.Status(store, status_path(store, opts),
+                                   echo=out)
+        status.data["writer_pid"] = os.getpid()
+        try:
+            return _update(store, opts, status)
+        except FaultInjected:
+            raise
+        except GdhError as e:
+            reason = "restored-not-updated" if getattr(opts, "restored", False) else e.reason
+            info = status.fail(reason, str(e)[:300])
+            err("gdh: %s" % e)
+            out("%s. %s %s" % (info["title"], info["message"], info["action"]))
+            return e.code
 
 
 def _update(store, opts, status):
+    retain.require_installed(store, opts.expected_installed)
+    if opts.adopt:
+        raise Refused("existing files are taken over only by `gdh install --adopt`")
+    if selected_ids(opts) is not None and not opts.bundle:
+        raise Refused("--components needs --bundle")
     mounted = overlay_is_mounted(store)
     status.set("finding", 0)
     if opts.bundle:
@@ -691,38 +1006,78 @@ def _update(store, opts, status):
     if not cands:
         raise Refused("no *.gdhb update on the media", "no-update-found")
     confirm(opts)
-    with store.lock():
-        store.log.open()
-        update_mod.clear_inbox(store)
+    store.log.open()
+    update_mod.clear_inbox(store)
 
-        def gate_check(b):
-            if mounted:
-                # The mounted overlay hides factory bytes: the gate runs at the
-                # next start, before anything is mounted.
-                lifecycle.check_versions(store.read_state() or store.empty_state(),
-                                         b.manifest["components"], opts.allow_downgrade)
-                return
-            pr, res = run_gate(store, opts, b)
-            if not res["ok"]:
-                raise Incompatible("; ".join(res["reasons"]))
-        bundle, name = update_mod.select(
-            store, cands, lambda p: load_verified(store, opts, p), gate_check, status)
+    def gate_check(b):
+        if mounted:
+            # The mounted overlay hides factory bytes: the gate runs at the
+            # next start, before anything is mounted.
+            state = store.read_state() or store.empty_state()
+            lifecycle.check_versions(state, b.manifest["components"], opts.allow_downgrade)
+            merged = dict(state["components"])
+            merged.update((c["id"], c) for c in b.manifest["components"])
+            lifecycle.check_component_graph(merged)
+            return
+        pr, res = run_gate(store, opts, b)
+        if not res["ok"]:
+            raise Incompatible("; ".join(res["reasons"]))
+    bundle, name = update_mod.select(
+        store, cands, lambda p: load_verified(store, opts, p), gate_check, status)
     status.set("checking", 45, safe_to_remove=True, file=name,
-               bundle=bundle.manifest["id"], version=bundle.manifest["version"])
-    if mounted:
-        with store.lock():
-            update_mod.stage(store, "install", file=os.path.basename(bundle.path),
-                             allow_downgrade=bool(opts.allow_downgrade))
+               bundle=bundle.manifest["id"], version=bundle.manifest["version"],
+               selected_versions=update_mod.selection(bundle))
+    if opts.keep_selection:
+        ids = installed_selection(store, bundle)
+        if opts.expected_selection is not None and opts.expected_selection != selection_key(store, ids):
+            raise Refused("the installed selection changed. Check the drive and review again",
+                          "selection-changed")
+        if ids:
+            opts.components = ",".join(ids)
+            select_components(bundle, opts)
+            status.set("checking", selected_versions=update_mod.selection(bundle))
+            refuse_other_version_repair(store, bundle, ids)
+            repairs = damaged_plans(store, opts, bundle.path, bundle)
+            for part, plan in repairs:
+                res = run_gate(store, opts, part)[1]
+                if not res["ok"]:
+                    raise Incompatible("; ".join(res["reasons"]))
+                txn.restore(store, part, txn.make_restore_plan(store, part))
+                opts.restored = True      # a later failure must not say "unchanged"
+            have = store.read_state()["components"]
+            if repairs and all(have.get(c["id"], {}).get("version") == c["version"]
+                               for c in bundle.manifest["components"]):
+                update_mod.clear_inbox(store)
+                status.set("installed", 100, done=True, ok=True, safe_to_remove=True)
+                out("Damaged files were put back. Update installed.")
+                return EXIT_OK
+    # With the factory screen replaced, a change that leaves every screen alone
+    # can still be made now (--apply-now). The rest waits for the next start,
+    # where the base engine carries it out.
+    live = bool(mounted and opts.apply_now and not touches_factory_screens(store, bundle))
+    if live:
+        res = run_gate(store, opts, bundle)[1]
+        if not res["ok"]:
+            raise Incompatible("; ".join(res["reasons"]))
+    elif mounted:
+        if not core.base_can_install(store, bundle.manifest):
+            raise Refused("this update cannot be finished at restart by the OpenDH base on "
+                          "this unit (%s)" % core.base_version(store), "base-too-old")
+        extra = {"expected_sha256": opts.expected_sha256 or sha256_file(bundle.path)}
+        if selected_ids(opts) is not None:
+            extra["components"] = selected_ids(opts)
+        extra.update(staged_expectation(opts))
+        update_mod.stage(store, "install", file=os.path.basename(bundle.path),
+                         allow_downgrade=bool(opts.allow_downgrade), **extra)
         status.set("restart-to-install", 50, done=True, ok=True, safe_to_remove=True)
         out("Update copied and checked. Restart the unit to install it.")
         return EXIT_OK
     try:
-        state = _install_locked(store, opts, [bundle.path], bundle,
+        state = _install_under_lock(store, opts, [bundle.path], (bundle.key_id, bundle.signed_digest),
                                 lambda phase, pct: status.set(phase, 50 + pct // 2,
-                                                              safe_to_remove=True))
+                                                              safe_to_remove=True), live=live)
     finally:
-        with store.lock():
-            update_mod.clear_inbox(store)
+        update_mod.clear_inbox(store)
     if state is None:
         status.set("up-to-date", 100, done=True, ok=True)
         out("Already up to date.")
@@ -730,6 +1085,29 @@ def _update(store, opts, status):
         pend = bool(state.get("pending"))
         status.set("restart-needed" if pend else "installed", 100, done=True, ok=True, pending=pend)
         out("Update installed." + (" Restart the unit to finish." if pend else ""))
+    return EXIT_OK
+
+
+def cmd_catalog(store, opts, args):
+    """Read-only listing of installed apps and the apps on removable media."""
+    if args:
+        raise Refused("usage: gdh catalog [--media GLOB]")
+    opts.components = None
+    lines = catalog.build(store, media_patterns(store, opts),
+                          lambda p: load_verified(store, opts, p),
+                          lambda paths: trusted_probe(store, paths),
+                          overlay_is_mounted(store))
+    text = u"\n".join(lines) + u"\n"
+    sys.stdout.flush()
+    stream = getattr(sys.stdout, "buffer", None)
+    if stream is None:          # Python 2 files take bytes; a text capture does not
+        stream = sys.stdout
+        if not PY3:
+            text = text.encode("utf-8")
+    else:
+        text = text.encode("utf-8")
+    stream.write(text)
+    stream.flush()
     return EXIT_OK
 
 
@@ -745,7 +1123,9 @@ def cmd_scan_media(store, opts, args):
 COMMANDS = {"verify": cmd_verify, "probe": cmd_probe, "check": cmd_check, "install": cmd_install,
             "uninstall": cmd_uninstall, "rollback": cmd_rollback, "recover": cmd_recover,
             "status": cmd_status, "report": cmd_report, "scan-media": cmd_scan_media,
-            "boot": cmd_boot, "health": cmd_health, "confirm": cmd_confirm, "update": cmd_update}
+            "boot": cmd_boot, "health": cmd_health, "confirm": cmd_confirm, "update": cmd_update,
+            "catalog": cmd_catalog, "restore": cmd_restore, "preview": cmd_preview,
+            "compat": cmd_compat}
 
 USAGE = """usage: gdh [options] COMMAND [args]
 
@@ -759,6 +1139,9 @@ commands:
   recover                finish/roll back an interrupted transaction
   status                 installed state and integrity
   report --out DIR       redacted support report
+  compat BUNDLE          existing files this package would use, and who owns them
+  preview ACTION         what uninstall, rollback or recover would leave, and why
+  catalog                installed apps and apps on the media, for an app manager
   scan-media             list *.gdhb on removable media (USB and SD mount folders)
   update                 find, copy, verify and install the newest update on the media
   boot                   once per start: recover, and roll back an unconfirmed update
@@ -779,6 +1162,16 @@ def build_parser():
     p.add_option("--all", action="store_true", default=False, help="uninstall everything")
     p.add_option("--out", help="output file (probe) or directory (report)")
     p.add_option("--bundle", help="probe: use this bundle's profile list")
+    p.add_option("--expected-selection", help="require the reviewed --keep-selection set")
+    p.add_option("--expected-installed", help="require the reviewed installed set")
+    p.add_option("--adopt", action="append",
+                 help="install: take over existing files approved in `gdh compat` (ID=DIGEST)")
+    p.add_option("--expected-sha256", help="require these exact reviewed archive bytes")
+    p.add_option("--components", help="check/install/update: only these component ids (a,b)")
+    p.add_option("--apply-now", action="store_true", default=False,
+                 help="update: install now when no factory screen changes")
+    p.add_option("--keep-selection", action="store_true", default=False,
+                 help="check/update: only installed apps and the Manager; put damaged files back")
     p.add_option("--media", action="append", help="scan-media/update: glob of media roots (repeatable)")
     p.add_option("--allow-downgrade", action="store_true", default=False,
                  help="install a version older than the installed one (if the installed one permits)")
@@ -812,7 +1205,7 @@ def main(argv=None):
             err("gdh: development overrides require a fake root")
             return Refused.code
     if cmd in ("install", "uninstall", "rollback", "recover", "update", "boot", "health",
-               "confirm") and getattr(os, "geteuid", lambda: -1)() == 0 \
+               "confirm", "restore") and getattr(os, "geteuid", lambda: -1)() == 0 \
             and not opts.allow_root:
         err("gdh: refusing to run a mutating command as root; run as the target owner "
             "(meego), or pass --allow-root for a fake-root test")

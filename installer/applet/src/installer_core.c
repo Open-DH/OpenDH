@@ -145,28 +145,78 @@ int installer_argv_scan(const char *gdh, const char **argv, int max)
     return 2;
 }
 
+/* --keep-selection: this applet updates and repairs what the owner already has and
+ * puts the Manager back. Choosing new apps is the Manager's job. */
 int installer_argv_check(const char *gdh, const char *bundle, const char **argv, int max)
 {
-    if (!installer_gdh_path_valid(gdh) || !installer_path_safe(bundle) || !argv || max < 4)
+    if (!installer_gdh_path_valid(gdh) || !installer_path_safe(bundle) || !argv || max < 5)
         return -1;
     argv[0] = gdh;
     argv[1] = "check";
     argv[2] = bundle;
-    argv[3] = NULL;
-    return 3;
+    argv[3] = "--keep-selection";
+    argv[4] = NULL;
+    return 4;
 }
 
-int installer_argv_update(const char *gdh, const char *bundle, const char **argv, int max)
+static int legacy_engine;
+
+void installer_set_legacy(int on) { legacy_engine = on; }
+
+/* <tree>/bin/gdh reports its version in <tree>/gdh/__init__.py. */
+int installer_engine_legacy(const char *gdh)
 {
-    if (!installer_gdh_path_valid(gdh) || !installer_path_safe(bundle) || !argv || max < 6)
+    char path[INSTALLER_PATH_MAX + 32], text[512], *at;
+    size_t len = gdh ? strlen(gdh) : 0, got;
+    int major = 0, minor = 0, patch = 0;
+    FILE *f;
+    if (len < 8 || strcmp(gdh + len - 8, "/bin/gdh")) return 0;
+    snprintf(path, sizeof(path), "%.*s/gdh/__init__.py", (int)(len - 8), gdh);
+    f = fopen(path, "r");
+    if (!f) return 0;
+    got = fread(text, 1, sizeof(text) - 1, f);
+    fclose(f);
+    text[got] = 0;
+    at = strstr(text, "VERSION = \"");
+    if (!at || sscanf(at + 11, "%d.%d.%d", &major, &minor, &patch) != 3) return 0;
+    return major == 0 && (minor < 3 || (minor == 3 && patch < 7));
+}
+
+/* One honest note in place of the list an old engine cannot give. It claims
+ * nothing stays: the same note sits under "uninstall everything". */
+void installer_legacy_retained(installer_retained *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->count = 1;
+    copy_str(out->row[0].action, sizeof(out->row[0].action), "note");
+    copy_str(out->row[0].why, sizeof(out->row[0].why),
+             "This older OpenDH base cannot list what stays or goes.");
+    memset(out->installed, '0', 64);
+}
+
+static int valid_digest(const char *s)
+{
+    return s && strlen(s) == 64 && strspn(s, "0123456789abcdef") == 64;
+}
+
+int installer_argv_update(const char *gdh, const char *bundle, const char *sha,
+                          const char *selection, const char **argv, int max)
+{
+    if (!installer_gdh_path_valid(gdh) || !installer_path_safe(bundle) || !valid_digest(sha) ||
+        !valid_digest(selection) || !argv || max < 11)
         return -1;
     argv[0] = gdh;
     argv[1] = "update";
     argv[2] = "--bundle";
     argv[3] = bundle;
     argv[4] = "--yes";
-    argv[5] = NULL;
-    return 5;
+    argv[5] = "--keep-selection";
+    argv[6] = "--expected-sha256";
+    argv[7] = sha;
+    argv[8] = "--expected-selection";
+    argv[9] = selection;
+    argv[10] = NULL;
+    return 10;
 }
 
 /* --at-restart: without it, `gdh rollback`/`gdh uninstall` refuse outright
@@ -176,27 +226,51 @@ int installer_argv_update(const char *gdh, const char *bundle, const char **argv
  * With it, gdh stages the operation for the next start instead of refusing
  * (STAGED_LINES below already parses that outcome), and still runs it
  * immediately when nothing is mounted, so it is always safe to pass. */
-int installer_argv_rollback(const char *gdh, const char **argv, int max)
+int installer_argv_rollback(const char *gdh, const char *installed, const char **argv, int max)
 {
-    if (!installer_gdh_path_valid(gdh) || !argv || max < 5) return -1;
+    if (!installer_gdh_path_valid(gdh) || !valid_digest(installed) || !argv || max < 7) return -1;
     argv[0] = gdh;
     argv[1] = "rollback";
     argv[2] = "--yes";
     argv[3] = "--at-restart";
-    argv[4] = NULL;
-    return 4;
+    if (legacy_engine) { argv[4] = NULL; return 4; }
+    argv[4] = "--expected-installed";
+    argv[5] = installed;
+    argv[6] = NULL;
+    return 6;
 }
 
-int installer_argv_uninstall(const char *gdh, const char **argv, int max)
+int installer_argv_uninstall(const char *gdh, const char *installed, const char **argv, int max)
 {
-    if (!installer_gdh_path_valid(gdh) || !argv || max < 6) return -1;
+    if (!installer_gdh_path_valid(gdh) || !valid_digest(installed) || !argv || max < 8) return -1;
     argv[0] = gdh;
     argv[1] = "uninstall";
     argv[2] = "--all";
     argv[3] = "--yes";
     argv[4] = "--at-restart";
-    argv[5] = NULL;
-    return 5;
+    if (legacy_engine) { argv[5] = NULL; return 5; }
+    argv[5] = "--expected-installed";
+    argv[6] = installed;
+    argv[7] = NULL;
+    return 7;
+}
+
+int installer_argv_preview(const char *gdh, const char *what, const char **argv, int max)
+{
+    int n = 2;
+    if (!installer_gdh_path_valid(gdh) || !what || !argv || max < 5) return -1;
+    argv[0] = gdh;
+    argv[1] = "preview";
+    if (!strcmp(what, "remove")) {
+        argv[n++] = "uninstall";
+        argv[n++] = "--all";
+    } else if (!strcmp(what, "rollback") || !strcmp(what, "recover")) {
+        argv[n++] = what;
+    } else {
+        return -1;
+    }
+    argv[n] = NULL;
+    return n;
 }
 
 /* --at-restart (same reasoning as rollback/uninstall above):
@@ -369,7 +443,7 @@ static void add_plan(installer_check *out, const char *s)
 void installer_parse_check(const char *text, int exit_code, int signaled, installer_check *out)
 {
     const char *p;
-    int ok_seen = 0;
+    int ok_seen = 0, hashes = 0, selections = 0;
     if (!out) return;
     memset(out, 0, sizeof(*out));
     out->exit_code = exit_code;
@@ -396,6 +470,12 @@ void installer_parse_check(const char *text, int exit_code, int signaled, instal
             /* skip blank */
         } else if (starts_with(line, "bundle ") && !out->have_bundle) {
             if (parse_bundle_line(line, &out->bundle)) out->have_bundle = 1;
+        } else if (starts_with(line, "selection-sha256 ")) {
+            ++selections;
+            if (valid_digest(line + 17)) memcpy(out->selection_sha256, line + 17, 65);
+        } else if (starts_with(line, "archive-sha256 ")) {
+            ++hashes;
+            if (valid_digest(line + 15)) memcpy(out->archive_sha256, line + 15, 65);
         } else if (starts_with(line, "gate: ")) {
             if (!out->gate_line[0]) copy_str(out->gate_line, sizeof(out->gate_line), line);
         } else if (starts_with(line, "gdh: ")) {
@@ -427,6 +507,18 @@ void installer_parse_check(const char *text, int exit_code, int signaled, instal
                                      "Unexpected output from the installer.");
     }
     out->ok = ok_seen && exit_code == 0 && !signaled && out->have_bundle;
+    installer_parse_retained(text, &out->retained);
+    if (out->ok && legacy_engine) installer_legacy_retained(&out->retained);
+    if (out->ok && (hashes != 1 || !valid_digest(out->archive_sha256) ||
+                    selections != 1 || !valid_digest(out->selection_sha256))) {
+        out->ok = 0;
+        copy_str(out->error, sizeof(out->error), "Package identity unavailable. Check the drive and installer.");
+    }
+    if (out->ok && (!out->retained.count || out->retained.dropped || !out->retained.installed[0])) {
+        out->ok = 0;
+        copy_str(out->error, sizeof(out->error),
+                 "What stays on the car could not be listed. Check the installer version.");
+    }
     if (!out->ok && exit_code == 0 && !signaled && out->have_bundle && out->gate_line[0] &&
         !out->error[0] && out->reason_count == 0)
         copy_str(out->error, sizeof(out->error), "The installer did not confirm the check.");
@@ -773,7 +865,11 @@ static void status_cb(void *ctx, const char *key, const char *val, json_kind kin
         if (!strcmp(key, "ok")) st->ok = -1;
         else if (!strcmp(key, "pending")) { st->pending = 0; st->have_pending = 1; }
     } else if (kind == JSON_NUM) {
-        if (!strcmp(key, "percent")) {
+        if (!strcmp(key, "writer_pid")) {
+            char *end = NULL;
+            long value = strtol(val, &end, 10);
+            if (end && !*end && value > 1 && value <= 4194304) st->writer_pid = (int)value;
+        } else if (!strcmp(key, "percent")) {
             char *end = NULL;
             long v;
             errno = 0;
@@ -903,7 +999,8 @@ int installer_json_get_bool(const char *json, const char *key, int *out)
 
 installer_result_kind installer_status_result(const installer_status *st)
 {
-    if (!st || !st->valid) return INSTALLER_RESULT_NONE;
+    if (!st || !st->valid || !st->done) return INSTALLER_RESULT_NONE;
+    if (st->ok != 1) return INSTALLER_RESULT_FAILED;
     if (!strcmp(st->phase, "restart-to-install")) return INSTALLER_RESULT_RESTART_INSTALL;
     if (!strcmp(st->phase, "restart-needed")) return INSTALLER_RESULT_RESTART_FINISH;
     if (!strcmp(st->phase, "installed"))
@@ -1071,4 +1168,116 @@ const char *installer_basename(const char *path)
     if (!path) return "";
     slash = strrchr(path, '/');
     return slash ? slash + 1 : path;
+}
+
+/* -------------------------------------------------------------- retained ---- */
+
+/* The text between tabs, bounded; returns the start of the next field or NULL. */
+static const char *field(const char *p, const char *end, char *out, size_t n)
+{
+    size_t i = 0;
+    while (p < end && *p != '\t') {
+        if (n && i + 1 < n) out[i++] = *p;
+        p++;
+    }
+    if (n) out[i] = 0;
+    return p < end ? p + 1 : NULL;
+}
+
+void installer_parse_retained(const char *text, installer_retained *out)
+{
+    const char *p = text ? text : "";
+    memset(out, 0, sizeof(*out));
+    while (*p) {
+        const char *nl = strchr(p, '\n'), *end = nl ? nl : p + strlen(p);
+        if (end - p > 6 && !strncmp(p, "final\t", 6)) {
+            installer_retained_row row;
+            char skip[64];
+            const char *q = p + 6;
+            memset(&row, 0, sizeof(row));
+            q = field(q, end, row.action, sizeof(row.action));
+            if (q) q = field(q, end, skip, sizeof(skip));       /* id */
+            if (q) q = field(q, end, skip, sizeof(skip));       /* version */
+            if (q) q = field(q, end, row.name, sizeof(row.name));
+            if (q) (void)field(q, end, row.why, sizeof(row.why));
+            if (row.name[0] && out->count < INSTALLER_RETAIN_MAX) out->row[out->count++] = row;
+            else out->dropped++;
+        } else if (end - p >= 81 && !strncmp(p, "installed-sha256 ", 17)) {
+            char digest[65];
+            memcpy(digest, p + 17, 64);
+            digest[64] = 0;
+            if (valid_digest(digest)) memcpy(out->installed, digest, sizeof(digest));
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+}
+
+int installer_retained_lines(const installer_retained *r, int cols,
+                             char lines[][INSTALLER_LINE_MAX], int max)
+{
+    static const char *const ACTION[] = { "remove", "install", "update", "downgrade",
+                                          "revert", "repair", "keep" };
+    static const char *const WORD[] = { "Removes", "Adds", "Updates", "Goes back",
+                                        "Goes back", "Repairs", "Stays" };
+    char done[INSTALLER_RETAIN_MAX];
+    static char text[INSTALLER_RETAIN_MAX * 68 + 260];
+    int total = 0, a, i, j;
+    if (!r || r->dropped || max <= 0) return -1;
+    memset(done, 0, sizeof(done));
+    for (i = 0; i < r->count; i++) {
+        int n;
+        if (strcmp(r->row[i].action, "note")) continue;
+        done[i] = 1;
+        n = installer_wrap_text(r->row[i].why, cols, lines + total, max - total);
+        if (n > max - total) return -1;
+        total += n;
+    }
+    for (a = 0; a < (int)(sizeof(ACTION) / sizeof(ACTION[0])); a++) {
+        for (i = 0; i < r->count; i++) {
+            const installer_retained_row *first = &r->row[i];
+            size_t used;
+            int n, members = 0;
+            if (done[i] || strcmp(first->action, ACTION[a])) continue;
+            used = (size_t)snprintf(text, sizeof(text), "%s%s%s%s:", WORD[a],
+                                    first->why[0] ? " (" : "", first->why,
+                                    first->why[0] ? ")" : "");
+            for (j = i; j < r->count; j++) {
+                if (done[j] || strcmp(r->row[j].action, ACTION[a]) ||
+                    strcmp(r->row[j].why, first->why)) continue;
+                done[j] = 1;
+                used += (size_t)snprintf(text + used, sizeof(text) - used, "%s %s",
+                                         members++ ? "," : "", r->row[j].name);
+            }
+            n = installer_wrap_text(text, cols, lines + total, max - total);
+            if (n > max - total) return -1;
+            total += n;
+        }
+    }
+    /* An action this build does not know would be silently left off. */
+    for (i = 0; i < r->count; i++)
+        if (!done[i]) return -1;
+    return total;
+}
+
+int installer_request_resume(const char *path)
+{
+    char dir[PATH_MAX];
+    char *slash;
+    int fd, ok;
+
+    if (!path || path[0] != '/' || strlen(path) >= sizeof(dir)) return -1;
+    (void)unlink(path);                      /* never write through what is there */
+    fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0) return -1;
+    ok = fsync(fd) == 0;
+    if (close(fd) != 0) ok = 0;
+    strcpy(dir, path);
+    slash = strrchr(dir, '/');
+    if (slash == dir) slash[1] = 0; else *slash = 0;
+    fd = open(dir, O_RDONLY);
+    if (fd < 0) return -1;
+    if (fsync(fd) != 0) ok = 0;
+    close(fd);
+    return ok ? 0 : -1;
 }

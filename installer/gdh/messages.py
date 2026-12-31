@@ -39,6 +39,10 @@ MESSAGES = {
         "The unit would not allow the update",
         "A folder this update writes to is read-only. " + UNCHANGED,
         "Restart the unit and try again. If it repeats, create a diagnostic report."),
+    "conflict": (
+        "These cannot be installed together",
+        "One of the apps does not work alongside another one. " + UNCHANGED,
+        "Remove the other app first, then try again."),
     "missing-dependency": (
         "Something this update needs is missing",
         "A part this update depends on is not installed. " + UNCHANGED,
@@ -55,6 +59,10 @@ MESSAGES = {
         "The last update is still being checked",
         "The previous update has not been confirmed yet. " + UNCHANGED,
         "Restart the unit and wait for the home screen, then try again."),
+    "base-too-old": (
+        "This update needs a newer OpenDH base",
+        "The part of OpenDH that works at start-up is too old for this update. " + UNCHANGED,
+        "Reinstall OpenDH from a current first-install drive."),
     "health-failed": (
         "The update did not work",
         "The new software did not pass its start-up check. " + RESTORED,
@@ -76,6 +84,28 @@ MESSAGES = {
         "Restart needed before changing software",
         "The home screen changes are active right now. " + UNCHANGED,
         "Restart into maintenance mode and try again."),
+    "protected": (
+        "This stays so the unit can be repaired",
+        "The Installer, the app list and the Home buttons are how you manage and repair this "
+        "unit. " + UNCHANGED,
+        "To take everything off, use Remove OpenDH completely. Setting it up again needs a "
+        "developer."),
+    "selection-changed": (
+        "What is on the car changed",
+        "It no longer matches what you reviewed. " + UNCHANGED,
+        "Check again and review the list before approving."),
+    "startup-conflict": (
+        "The car's startup setup is in the way",
+        "A startup script installed by hand uses these files or this screen. " + UNCHANGED,
+        "This needs a developer to agree who owns the Home screen and launcher."),
+    "repair-version": (
+        "This drive cannot repair it",
+        "An installed app is damaged and this drive holds a different version of it. " + UNCHANGED,
+        "Use the USB drive that installed the current version."),
+    "restored-not-updated": (
+        "Damaged files were put back; no update",
+        "The damaged files were restored, then the update could not be applied.",
+        "Restart the unit, then try the update again."),
     "refused": (
         "The update was not accepted",
         "The installer refused this request. " + UNCHANGED,

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 OpenDH Contributors
 # SPDX-License-Identifier: MPL-2.0
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,7 @@ class TestBootGuard(T):
         # use a wrapper so the guard can invoke the verifier in both interpreters.
         self.python = self.root + "/python-wrapper.sh"
         exe = sys.executable
-        if "/sandbox/root/usr/bin/" in exe:
+        if "/root/usr/bin/" in exe:
             r = exe.split("/usr/bin/")[0]
             body = ('#!/bin/sh\nenv LC_ALL=C LANG=C PYTHONHOME=%s/usr %s/lib/ld-2.15.so '
                     '--library-path %s/lib:%s/usr/lib %s/usr/bin/python2.6 "$@"\n'
@@ -118,8 +119,117 @@ class TestBootGuard(T):
         self.assertIn("signature, activation schema or overlay file hash mismatch", out)
         self.assertEqual(self.calls(), [])
 
+    def reboot(self):
+        """A new boot: the mounts of the last one are gone."""
+        write(self.root, TARGET, STOCK)
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        return self.guard()[1]
+
+    def reason(self):
+        p = self.boot + "/safe_mode"
+        return rfile(p).decode().strip() if os.path.exists(p) else None
+
+    def latch_by_two_misses(self):
+        for _ in range(3):
+            out = self.reboot()
+        return out
+
+    def test_one_missed_home_changes_nothing(self):
+        self.reboot()                                        # no healthy: missed
+        out = self.reboot()
+        self.assertNotIn("SAFE MODE", out)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.counter(), "2")
+        self.assertIsNone(self.reason())
+
+    def test_two_missed_in_a_row_latch_and_stay(self):
+        out = self.latch_by_two_misses()
+        self.assertIn("SAFE MODE", out)
+        self.assertEqual(self.calls(), [])
+        why = self.reason()
+        self.assertTrue(why.startswith("boot_pending=3"), why)
+        self.assertEqual(self.guard("healthy")[0], 0)        # a good stock boot
+        for _ in range(3):
+            self.assertIn("latched", self.reboot())
+            self.assertEqual(self.calls(), [])
+        self.assertEqual(self.reason(), why)
+
+    def test_good_boot_after_a_miss_resets_the_count(self):
+        self.reboot()
+        self.reboot()
+        self.assertEqual(self.guard("healthy")[0], 0)
+        self.assertIsNone(self.counter())
+        self.reboot()                                        # missed again
+        self.assertNotIn("SAFE MODE", self.reboot())
+
+    def test_power_cut_while_the_count_is_written(self):
+        # The count is replaced by rename: a cut leaves the old value and a
+        # temporary file, or the new value. Neither one may latch after one miss.
+        self.reboot()
+        write(self.root, "/var/lib/gdh/.gdh-cut", b"")
+        self.assertNotIn("SAFE MODE", self.reboot())
+        self.assertEqual(self.counter(), "2")
+        self.assertIn("SAFE MODE", self.reboot())
+
+    def test_owner_request_lifts_the_missed_boot_latch_once(self):
+        self.latch_by_two_misses()
+        write(self.root, S + "/resume_request", b"")
+        out = self.reboot()
+        self.assertIn("resumed at the owner's request", out)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.counter(), "1")
+        self.assertFalse(os.path.exists(self.root + S + "/resume_request"))
+        self.assertTrue(os.path.exists(self.root + S + "/activations/a.json"))
+        self.latch_by_two_misses()                           # still protected
+        self.assertIn("latched", self.reboot())
+
+    def test_owner_request_never_lifts_other_latches(self):
+        self.assertEqual(self.guard("hold")[0], 0)
+        write(self.root, S + "/resume_request", b"")
+        self.assertIn("maintenance hold", self.reboot())
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(os.path.exists(self.root + S + "/resume_request"))
+        self.assertEqual(self.guard("resume")[0], 0)
+        write(self.root, S + "/journal.json", b"{}")
+        self.reboot()
+        os.remove(self.root + S + "/journal.json")
+        write(self.root, S + "/resume_request", b"")
+        self.assertIn("latched", self.reboot())
+        self.assertIn("interrupted transaction", self.reason())
+
+    def test_owner_request_symlink_is_removed_not_followed(self):
+        self.latch_by_two_misses()
+        write(self.root, "/decoy", b"keep")
+        os.symlink(self.root + "/decoy", self.root + S + "/resume_request")
+        self.reboot()
+        self.assertFalse(os.path.lexists(self.root + S + "/resume_request"))
+        self.assertEqual(rfile(self.root + "/decoy"), b"keep")
+
+    def test_reason_that_cannot_be_recorded_is_told_apart(self):
+        self.reboot()
+        self.reboot()
+        os.mkdir(self.boot + "/safe_mode.new")               # the write fails
+        write(self.root, TARGET, STOCK)
+        rc, out = self.guard()
+        self.assertEqual(rc, 3, out)
+        self.assertIn("could not record safe mode", out)
+        self.assertIsNone(self.reason())
+
+    def test_resume_forgets_the_notice_launches(self):
+        for how in ("root", "owner"):
+            self.latch_by_two_misses()
+            write(self.root, "/var/lib/gdh/notice_tries", b"3\n")
+            if how == "root":
+                self.assertEqual(self.guard("resume")[0], 0)
+            else:
+                write(self.root, S + "/resume_request", b"")
+                self.reboot()
+            self.assertFalse(os.path.exists(self.boot + "/notice_tries"), how)
+            self.guard("resume")
+
     def test_counter_two_or_more_is_safe_mode(self):
-        for start, want in (("1", "2"), ("2", "3"), ("7", "8")):
+        for start, want in (("2", "3"), ("3", "4"), ("7", "8")):
             self.guard("resume")
             write(self.root, "/var/lib/gdh/boot_pending", (start + "\n").encode())
             before = tree(self.root, skip=("home/meego/.gdh", "var/lib/gdh"))
@@ -256,6 +366,18 @@ class TestBootGuard(T):
             self.assertIn("SKIP", self.guard()[1])
             self.assertEqual(self.calls(), [])
             self.assertEqual(self.guard("resume")[0], 0)
+
+    def test_owner_commands_still_parse_with_the_exit_the_glue_adds(self):
+        # as_owner appends "; exit $?": a command ending in "&" was a syntax
+        # error, so the paused screen never opened on a unit.
+        with open(os.path.join(os.path.dirname(GUARD), "boot_glue.sh")) as handle:
+            text = handle.read()
+        lines = re.findall(r'^\s*as_owner "(.*)"\s*$', text, re.M)
+        self.assertTrue(lines)
+        for command in lines:
+            done = subprocess.run(["bash", "-n", "-c", command + "; exit $?"],
+                                  capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, "%s\n%s" % (command, done.stderr))
 
     def test_usage(self):
         self.assertEqual(self.guard("bogus")[0], 2)

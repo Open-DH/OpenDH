@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+# Space screensaver, started by the Home "Space" tile (ao-launchd /launch/space).
+# Touch or any key ends it. It yields to the reverse camera and to any factory
+# screen raised over it; CarPlay is brought back only if it was showing before.
+DISPLAY=${DISPLAY:-:0}; export DISPLAY
+exec /home/meego/genesis_space/ss_space --carplay

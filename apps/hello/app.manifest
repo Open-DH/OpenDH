@@ -1,0 +1,19 @@
+# Hello - OpenDH app manifest v2 (the app manifest format).
+# Install as /home/meego/opendh/apps/hello/app.manifest beside the binary. The Apps
+# Apps dashboard lists it from its applet dir; the registry launcher (M5 candidate)
+# reads it from /home/meego/opendh/apps. Home stays off unless you set home=1.
+manifest=2
+kit=0.2
+id=hello
+name=Hello
+sub=OpenDH app
+icon=grid
+order=60
+exec=/home/meego/opendh/apps/hello/hello
+args=
+input=touch
+optional=1
+home=0
+video=0
+leaves=back
+conformance=hello

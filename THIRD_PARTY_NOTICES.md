@@ -56,6 +56,12 @@ libX11 and libXi (MIT/X11) and glibc (LGPL-2.1-or-later), as installed on the he
 and loads libXtst (MIT/X11). It starts GStreamer's `gst-launch-0.10` and the D-Bus tools as
 separate programs. None of them is distributed here.
 
+The apps also link to libXft, libXrender, fontconfig and FreeType, and use the head unit's own
+fonts, which are not distributed here. Echo cancellation loads SpeexDSP (`libspeexdsp.so.1`,
+BSD-3-Clause, Xiph.Org) from the unit if it is there; `carplay/src/echo_cancel.c` declares the
+few functions it calls, and no SpeexDSP code or header is included. Building the artwork uses
+Pillow (MIT-CMU) and ImageMagick on your computer.
+
 The screensavers link to libX11, glibc and the head unit's own EGL and OpenGL ES libraries, which
 are proprietary and are not distributed here. Their shaders and the landscape generator are part
 of this project; no picture, map or font of others is used.
@@ -64,6 +70,11 @@ of this project; no picture, map or font of others is used.
 repeat names and values of public interfaces, and are not copies of those libraries' headers.
 
 ## Images
+
+The icons under `apps/`, `homescreen/native/art_src/` and the pictures under `screensavers/assets/`
+were made for OpenDH. The CarPlay and Android Auto icons are OpenDH's own marks for those
+entries; they are not Apple's or Google's artwork, and the names belong to their owners.
+`branding/` holds the OpenDH mark and wordmark ([terms](TRADEMARKS.md)).
 
 `docs/images/` is the OpenDH logo ([terms](TRADEMARKS.md)). The letters of its tagline are outlines drawn from Noto
 Sans (SIL Open Font License 1.1). No font file is included.

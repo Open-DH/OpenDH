@@ -30,6 +30,24 @@ typedef struct {
     long long size;
 } installer_candidate;
 
+/* What a change leaves on the car and why, from gdh's `final` lines
+ * (gdh/retain.py). `installed` ties the approval to the set it was made from. */
+#define INSTALLER_RETAIN_MAX  48
+#define INSTALLER_RETAIN_LINES 96
+
+typedef struct {
+    char action[12];
+    char name[64];
+    char why[200];
+} installer_retained_row;
+
+typedef struct {
+    int count;
+    int dropped;           /* rows that did not fit: the list is not complete */
+    char installed[65];
+    installer_retained_row row[INSTALLER_RETAIN_MAX];
+} installer_retained;
+
 typedef struct {
     char id[64];
     char version[32];
@@ -39,6 +57,8 @@ typedef struct {
 
 /* Result of one read-only `gdh check BUNDLE` run. */
 typedef struct {
+    char archive_sha256[65], selection_sha256[65];
+    installer_retained retained;
     int have_bundle;
     installer_bundle_info bundle;
     char gate_line[INSTALLER_LINE_MAX];                /* "gate: ..." */
@@ -58,6 +78,7 @@ typedef struct {
 /* Parsed `.gdh/logs/update-status.json` (written by `gdh update`). */
 typedef struct {
     char phase[40];
+    int writer_pid;
     int percent;
     int done;
     int ok;                /* -1 unknown/null, 0 false, 1 true */
@@ -108,22 +129,38 @@ int installer_status_path_valid(const char *p);
 void installer_default_gdh_path(const char *env_override, char *out, size_t n);
 void installer_default_status_path(const char *env_override, char *out, size_t n);
 
+/* The one-time installation's engine is never updated. Before 0.3.7 it cannot
+ * list what a change keeps (`preview`, --expected-installed), and this applet
+ * is its independent repair tool, so it must still work with it. */
+int installer_engine_legacy(const char *gdh);
+void installer_set_legacy(int on);
+void installer_legacy_retained(installer_retained *out);
+
 /* Fixed argv; returns argc (excluding NULL) or -1 on bad input. The bundle path
  * must be absolute/safe so it can never be read as an option. */
 int installer_argv_scan(const char *gdh, const char **argv, int max);
 int installer_argv_check(const char *gdh, const char *bundle, const char **argv, int max);
-int installer_argv_update(const char *gdh, const char *bundle, const char **argv, int max);
+int installer_argv_update(const char *gdh, const char *bundle, const char *sha,
+                          const char *selection, const char **argv, int max);
 
 /* Roll back: restore the previous installed slot (a DIFFERENT version from
  * the one now installed). No bundle argument. Always passes --at-restart:
  * gdh stages it for the next start when an overlay is mounted (the normal
  * running state from the first reboot after any install onward) instead of
  * refusing outright, and still runs it now when nothing is mounted. */
-int installer_argv_rollback(const char *gdh, const char **argv, int max);
+int installer_argv_rollback(const char *gdh, const char *installed, const char **argv, int max);
 /* Remove: uninstall every tracked component, verified against pre-install
  * records. No bundle argument; never partial (the applet offers no COMPONENT
  * form). Always passes --at-restart, for the same reason as Roll back above. */
-int installer_argv_uninstall(const char *gdh, const char **argv, int max);
+int installer_argv_uninstall(const char *gdh, const char *installed, const char **argv, int max);
+/* Read only: what "rollback", "remove" (everything) or "recover" leaves. */
+int installer_argv_preview(const char *gdh, const char *what, const char **argv, int max);
+
+void installer_parse_retained(const char *text, installer_retained *out);
+/* One line per (action, reason) group, wrapped at `cols`, every component named.
+ * Returns the line count, or -1 when the whole list cannot be shown. */
+int installer_retained_lines(const installer_retained *r, int cols,
+                             char lines[][INSTALLER_LINE_MAX], int max);
 /* Repair: finish or safely undo an interrupted installer operation, without
  * changing which version is installed. Never passes --force: that escapes a
  * corrupt factory snapshot and the applet never makes that call unattended.
@@ -138,6 +175,11 @@ int installer_argv_recover(const char *gdh, const char **argv, int max);
 /* Whitelisted child environment: PATH, HOME, LD_LIBRARY_PATH, locale, USER and
  * LOGNAME only. GDH_* overrides and PYTHONPATH are deliberately not inherited. */
 int installer_envp_build(char **out, int max_out, char *storage, size_t storage_n);
+
+/* Safe mode: ask the boot guard to try OpenDH again at the next start. */
+#define INSTALLER_RESUME_REQUEST "/home/meego/.gdh/resume_request"
+#define INSTALLER_NOTICE_CLOSED "/home/meego/.gdh/notice_closed"
+int installer_request_resume(const char *path);    /* 0 written and synced */
 
 /* ---- parsers -------------------------------------------------------------- */
 /* `gdh scan-media`: each valid line is "<absolute path>\t<size>". Returns stored

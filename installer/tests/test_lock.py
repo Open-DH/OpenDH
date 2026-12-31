@@ -52,10 +52,10 @@ class PortableLockPathTests(RootCase):
     same enter/exclude/exit path as the fcntl branch, using a fake msvcrt
     that tracks exclusion by the lock file's inode (stable across separate
     open() calls, the way two real processes would contend for the same
-    file). Separately confirmed by hand against the real msvcrt on a native
-    Windows 11 Python 3.13 host: import, lock-acquire, a second lock refused,
-    and release all behave the same way there. Full install, update and
-    uninstall have not been run on Windows.
+    file). This
+    shows the control flow only and is no evidence about real Windows locking.
+    gdh/state.py's fsync_dir() is a no-op on native Windows; install, update
+    and uninstall there are not qualified.
     """
 
     def _fake_msvcrt(self):

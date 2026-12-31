@@ -10,9 +10,11 @@ CarPlay frontend and the factory software, and get out of the way of both.
 | `ss_aurora` | Northern lights over a dark ridge | Speed, turning, music level |
 | `ss_topo` | A contour map of an invented landscape, with the path driven so far | Speed, turning |
 
-**Nothing here starts them, and nothing here supplies speed or music.** There is no picker,
-idle timer, settings screen or vehicle-data provider in this repository. Without input files
-the pictures behave as in a parked car. `--demo` plays a synthetic drive.
+`ss_app` (`make screensaver-picker`) is the picker that OpenDH installs: a card each for Space,
+River and Aurora, with their settings. Topo has no card. **Nothing here supplies speed or
+music**, and there is no idle timer or vehicle-data provider. Without input files the pictures
+behave as in a parked car. `--demo` plays a synthetic drive.
+The picker has not run on a car from this source.
 
 ## Build and run
 

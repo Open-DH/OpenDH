@@ -6,18 +6,18 @@
 # OpenDH product source, developer preview
 
 OpenDH adds modern software to the original 9.2-inch head unit of the 2015 Genesis sedan
-(32-bit Atom, MeeGo Linux). This repository holds the product's application source. The
-main component is a wireless CarPlay frontend that uses a CarlinKit CPC200-CCPA USB
-adapter, with optional turn guidance on the factory cluster and HUD. There are also four screensavers.
-Everything works beside the factory software, not instead of it.
+(32-bit Atom, MeeGo Linux). This repository holds the source of OpenDH 0.6.1: wireless CarPlay
+and Android Auto through a CarlinKit CPC200-CCPA USB adapter, the Manager, the Installer with
+its recovery screens, OpenDH's entries on the factory HOME wheel, an apps dashboard,
+screensavers, and optional turn guidance on the factory cluster and HUD. Android Auto is
+experimental. Everything works beside the factory software, not instead of it.
 
-**This is source to read, build and test.** The [installer core](installer/README.md) and
-its [on-device applet](installer/applet/README.md) are here as source for design review.
-Neither has run on a car; both have host checks and earlier emulator runs only. There is no
-package, no release key and no supported way to put anything on a car from here. Read
-[Compatibility and limits](docs/COMPATIBILITY.md) before drawing conclusions about your car.
-This is a **source-first** release: the project is preparing source, tests and build
-instructions, not prebuilt consumer installation media.
+**This is source to read, build and test.** You can build every program and sign your own
+[catalog](catalog/README.md) of them. There is no release key, no prebuilt package and no
+first installation, so there is no supported way to put anything on a car from here. The
+Manager, Installer and HOME entries have not run on a car. Read
+[Compatibility and limits](docs/COMPATIBILITY.md) before drawing conclusions about your car,
+and [what is not here](docs/EXCLUDED.md).
 
 ## Start here
 
@@ -26,6 +26,8 @@ instructions, not prebuilt consumer installation media.
 | Understand the microphone and sound | [Audio guide](docs/AUDIO.md) |
 | Understand the whole frontend | [Architecture](docs/ARCHITECTURE.md) |
 | Understand the screensavers | [Screensavers](screensavers/README.md) |
+| See the Manager, apps and HOME entries | [Apps](apps/README.md), [HOME](homescreen/README.md) |
+| Pack your own catalog | [Catalog](catalog/README.md) |
 | Understand the cluster and HUD guidance | [Cluster and HUD](cluster/README.md) |
 | Review how installing, updating and rolling back would work | [Installer design](installer/DESIGN.md) |
 | Review the on-device USB update applet | [Installer applet](installer/applet/README.md) |
@@ -46,7 +48,11 @@ make host-test      # a C compiler and Python 3.8+ are enough
 | `carplay/adapter/` | USB client and session protocol for the CPC200-CCPA |
 | `carplay/src/` | The frontend: video, playback, microphone, input, factory hand-over |
 | `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver and cluster tests |
-| `screensavers/` | Space, River, Aurora and Topo: source, shaders, tests |
+| `screensavers/` | Space, River, Aurora and Topo, and the picker for the first three: source, shaders, tests |
+| `apps/` | Manager, the CarPlay and Android Auto screen, the apps dashboard and Hello |
+| `kit/` | The App Kit the apps are built on |
+| `homescreen/` | OpenDH's entries on the factory HOME wheel, and the services behind the HOME buttons |
+| `catalog/` | Packs what you built into one signed catalog, laid out like 0.6.1 |
 | `cluster/` | Cluster and HUD guidance: reference model, the library for the factory navigation, tests. Off by default |
 | `installer/` | Signed packages, updates from USB, rollback, and the on-device update applet: source, tests, design. For review |
 | `tools/`, `Makefile`, `ci/` | Build entry point, dependency check, sample CI job |
@@ -68,7 +74,8 @@ with your own i686 / glibc 2.15 toolchain.
 | Host tests | Run here, no hardware |
 | Compiles for the head unit | Yes, with the DevKit's compiler |
 | Runs in the emulator | CarPlay: yes, with a simulated adapter and phone, all 20 checks pass. [Screensavers](docs/COMPATIBILITY.md#screensavers) |
-| Installer | Core and applet: unit tests here, emulator runs from a private harness. [Details](installer/DESIGN.md#what-was-tested). Never on a car |
+| Installer, Manager, HOME entries | Host tests here. Emulator journeys were run with a harness that is not part of this repository. Never on a car |
+| Android Auto | Experimental: tried on a bench with one phone, not in a car |
 | Used on a real car | A close ancestor of the CarPlay source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
 | Other cars and regions | Unknown |
 
@@ -79,7 +86,8 @@ Copyright 2026 OpenDH Contributors.
 | Part | License |
 |---|---|
 | Code: every file, unless it says otherwise | [MPL-2.0](LICENSE) |
-| App Kit files built into the installer applet (`installer/applet/shared/`) | [Apache-2.0](LICENSES/Apache-2.0.txt) or [MIT](LICENSES/MIT.txt), your choice |
+| App Kit (`kit/`) | [Apache-2.0](LICENSES/Apache-2.0.txt) or [MIT](LICENSES/MIT.txt), your choice |
+| OpenDH's own icons and pictures | [MPL-2.0](LICENSE), except the name and logo |
 | Documentation | [CC BY 4.0](LICENSES/CC-BY-4.0.txt); code samples inside it are MPL-2.0 |
 | OpenDH name and logo | Not licensed: [names and logos](TRADEMARKS.md) |
 | Material from others | [Third-party notices](THIRD_PARTY_NOTICES.md) |

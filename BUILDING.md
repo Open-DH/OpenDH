@@ -5,7 +5,8 @@ One Makefile, three levels. Each needs more than the one before.
 | Level | Command | Needs |
 |---|---|---|
 | Host tests | `make host-test` | Linux, `make`, a C compiler (GCC), Python 3.8+ |
-| Head-unit programs | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux |
+| Head-unit programs | `make OPENDH_DEVKIT=/path/to/DevKit` | The above, plus the DevKit with its SDK set up, on x86-64 Linux, and [ImageMagick](https://imagemagick.org/) and [Pillow](https://python-pillow.org/) for the artwork |
+| Catalog | [`make catalog`](catalog/README.md) | The above, plus your own key, unit profile and unit root file system |
 | Emulator | [Testing](docs/TESTING.md#emulator) | The above, plus the DevKit emulator and your own firmware files |
 
 On Windows use WSL 2, and on a Mac a Linux virtual machine. The DevKit's
@@ -56,6 +57,12 @@ need a newer glibc than the head unit has.
 They need `libX11`, `libEGL`, `libGLESv2` and glibc. `make carplay` and `make screensavers` build
 one of the two.
 
+`make apps` builds `build/manager`, `installer`, `projection`, `ao_drive` (the apps dashboard),
+`hello`, `ss_app` (the screensaver picker) and `wheel/odh_homeicons.so`. The artwork converters
+run ImageMagick's `convert` and `identify` and import Pillow; give the Python that has Pillow as
+`PYTHON=`. These programs also need the Xft,
+fontconfig and FreeType headers and libraries, which the DevKit's SDK has.
+
 `make installer-applet OPENDH_DEVKIT=/path/to/DevKit` builds `build/installer`,
 the [on-device update applet](installer/applet/README.md). It also needs the
 X11/Xft/fontconfig/freetype, EGL and OpenGL ES 2.0 headers and libraries. Its pure
@@ -63,6 +70,8 @@ C host tests run with `make installer-applet-test` and need no target compiler.
 
 `make cluster-shim` builds the optional [library for the factory navigation](cluster/README.md#how-the-shim-is-loaded)
 in `build/cluster/`. `make` alone does not.
+
+`make apps-test` runs the Manager's host tests.
 
 No compiler, header, sysroot or factory file is included in this repository. Do not add one
 to make a check pass.

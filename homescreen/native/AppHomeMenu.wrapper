@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+# Stands in for /app/bin/AppHomeMenu (bind mount by boot_guard.sh home). Picks the
+# two HOME entries from what is installed, starts the factory HOME with our icon
+# library, and runs plain factory HOME if that keeps dying.
+R=/tmp/opendh-boot
+S=/tmp/opendh-home
+L=$R/odh_homeicons.so
+mkdir -p $S 2>/dev/null
+n=0
+[ -r $S/tries ] && read n < $S/tries
+case "$n" in ''|*[!0-9]*) n=0 ;; esac
+# Without the watcher nothing would recover a failure, so then run plain HOME.
+if [ -z "$ODH_SELFTEST" ]; then
+    k=
+    [ -r $R/keeper.pid ] && read k < $R/keeper.pid
+    grep -q keeper /proc/$k/cmdline 2>/dev/null || n=2
+fi
+if [ $n -ge 2 ] || [ ! -r $L ]; then
+    echo "stock HOME (tries=$n)" >> $S/shim.log
+    exec $R/stock/AppHomeMenu "$@"
+fi
+# A rehearsal (boot_guard.sh home) is not a start.
+if [ -z "$ODH_SELFTEST" ]; then
+    echo $((n + 1)) > $S/tries
+    sh $R/slots.sh > $S/apps.conf.new 2>> $S/shim.log && mv -f $S/apps.conf.new $S/apps.conf
+fi
+ODH_HOME_CONF=$S/apps.conf LD_PRELOAD=$L exec $R/stock/AppHomeMenu "$@"

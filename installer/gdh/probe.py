@@ -30,8 +30,35 @@ def kernel_release(root):
     return k
 
 
+# Factory programs that a root step may stand in front of with a bind mount (the
+# lab HOME wheel option), and where that step keeps a bind of the factory file.
+STOCK_BINDS = {"/app/bin/AppHomeMenu": "/tmp/opendh-boot/stock/AppHomeMenu"}
+
+
+def _factory_file(root, path):
+    """The file to identify the firmware by. Normally `path`. When root has mounted
+    something over it and kept a second root mount of the factory file, that one:
+    only root can make either mount, so this reads the factory bytes themselves."""
+    stock = STOCK_BINDS.get(path)
+    if not stock:
+        return path
+    try:
+        with open(host_path(root, "/proc/mounts"), "rb") as f:
+            mounted = [line.split()[1] for line in f if len(line.split()) > 1]
+    except (IOError, OSError):
+        return path
+    # /proc/mounts names the resolved path, and /tmp on the unit is a symlink.
+    top = os.path.realpath(root)
+    real = os.path.realpath(host_path(root, stock))
+    if top != "/" and real.startswith(top + "/"):
+        real = real[len(top):]
+    if path.encode("ascii") in mounted and real.encode("utf-8") in mounted:
+        return stock
+    return path
+
+
 def hash_path(root, path):
-    p = host_path(root, path)
+    p = host_path(root, _factory_file(root, path))
     if os.path.isfile(p) and os.access(p, os.R_OK):
         try:
             return sha256_file(p)
