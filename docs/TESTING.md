@@ -95,7 +95,7 @@ run says nothing about frame rate.
 ### Which DevKit
 
 It needs the [DevKit](https://github.com/Open-DH/DevKit) revision in
-[devkit.json](../devkit.json) or a later one. The project's own results are in
+[devkit.json](../devkit.json) or a later one. What has and has not been run is in
 [Compatibility](COMPATIBILITY.md#test-results-for-this-preview).
 
 ## On hardware

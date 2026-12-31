@@ -98,5 +98,5 @@ add it to the tests.
 | | |
 |---|---|
 | Host tests | None in this repository |
-| Emulator | `make emulator-test-screensavers`; [results](../docs/COMPATIBILITY.md#screensavers) |
+| Emulator | `make emulator-test-screensavers` |
 | Car | Not this build. [Earlier builds](../docs/COMPATIBILITY.md#screensavers) ran on one US car |

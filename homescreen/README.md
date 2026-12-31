@@ -1,7 +1,7 @@
 # HOME entries
 
 OpenDH puts its apps on the factory HOME wheel of a US 10.031 head unit, and has two plain
-buttons under the wheel for when it cannot. **Host tests and an emulator only; neither has run
+buttons under the wheel for when it cannot. **Tested in the emulator as part of 0.6.1; neither has run
 on a car.** OpenDH's start-up guard (`installer/target/`) mounts them, and only a first
 installation writes that guard; this repository holds none.
 

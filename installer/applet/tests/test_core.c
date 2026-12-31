@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
  * Host-side tests for the Installer applet's pure C core.
- * Build and run: make -C opendh_apps/installer test
+ * Build and run: make -C installer/applet test
  * (No X11, no gdh, no car; this is NOT a substitute for simulator conformance.)
  */
 #ifndef _GNU_SOURCE

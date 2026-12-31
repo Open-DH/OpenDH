@@ -67,9 +67,8 @@ or a file (`--bundle`).
 `gdh boot` and `gdh recover` give an update cut off by a restart its result: installed, or
 "The update was interrupted".
 `gdh status --json` adds installed versions, pending and staged state, integrity and
-history. The on-device installer applet (`opendh_apps/installer/`) is an offline-tested
-MVP that reads `update-status.json`; it is not installed and has not run in QEMU or on a
-car. The `gdh` command line remains the reference output.
+history. The on-device [installer applet](applet/README.md) reads `update-status.json`.
+It ran in an unpublished emulator harness; it has not run on a car. The `gdh` command line remains the reference output.
 
 User-facing texts for every refusal are in [`gdh/messages.py`](gdh/messages.py).
 

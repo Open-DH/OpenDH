@@ -73,8 +73,8 @@ with your own i686 / glibc 2.15 toolchain.
 |---|---|
 | Host tests | Run here, no hardware |
 | Compiles for the head unit | Yes, with the DevKit's compiler |
-| Runs in the emulator | CarPlay: yes, with a simulated adapter and phone, all 20 checks pass. [Screensavers](docs/COMPATIBILITY.md#screensavers) |
-| Installer, Manager, HOME entries | Host tests here. Emulator journeys were run with a harness that is not part of this repository. Never on a car |
+| Runs in the emulator | Yes: 0.6.1 was tested there, with a simulated adapter and phone. [Results](docs/COMPATIBILITY.md#test-results-for-this-preview) |
+| Installer, Manager, HOME entries | Host tests here. Tested in the emulator as part of 0.6.1, with a harness that is not part of this repository. Never on a car |
 | Android Auto | Experimental: tried on a bench with one phone, not in a car |
 | Used on a real car | A close ancestor of the CarPlay source is in daily use on one US car. This exact source has not run on a car; [what differs](docs/COMPATIBILITY.md#this-source-and-the-car) |
 | Other cars and regions | Unknown |

@@ -7,7 +7,7 @@ This repository is the source of OpenDH 0.6.1 as far as it can be shared.
 | First installation, from a USB drive or any other way | Not published. Without it nothing here can set up an untouched unit |
 | Hyundai firmware, factory programs, screens, libraries, headers and fonts | Not ours to share. Builds use the DevKit's SDK and, for the catalog, your own unit's files |
 | Signing keys and certificates, including development keys | Secrets. Make your own with `gdh-keygen` |
-| Regional profiles and unit file hashes | They describe particular units; write your own |
+| Regional profiles and lists of unit file hashes | They describe particular units; write your own. The HOME entries still check the factory HOME program and screen by hash |
 | Documents about the vehicle controller, and anything taken from them | Not ours to share |
 | Windows USB Creator | Its release build is tied to keys, profiles and first-install media that are not published |
 | Emulator, virtual machine and the end-to-end journeys | The emulator is in the DevKit. The journeys need factory files and a provisioned guest |
