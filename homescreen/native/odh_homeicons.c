@@ -358,7 +358,7 @@ done:
 }
 
 /*
- * The signed Home change (home_route/make_overlay.py) hides its own "Apps" or
+ * The signed Home change (home_route/make_overlay.py) hides its own dashboard or
  * "Repair" tile only while this list really holds Apps or Repair; Apps leads to
  * Repair too, so it retires both tiles. Without this
  * library the two properties do not exist and both tiles are drawn.

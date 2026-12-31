@@ -33,8 +33,8 @@ known, and takes them away if HOME keeps dying.
 
 `route/make_overlay.py` holds only the lines OpenDH adds. It reads the factory HOME screen from
 your own unit, checks it by hash and writes `home_overlay.json`, which names the screen by hash
-and contains none of it. The overlay here has not been run in the emulator: the one tried there
-also held buttons for apps that are not part of this repository.
+and contains none of it. The overlay here has not been run in the emulator: the release's overlay
+also holds hidden buttons for apps that are not part of this repository.
 
 To change an icon, replace the three pictures for it in `native/art_src/` and pack the catalog
 again. `native/art.py` sizes them like the factory's own.

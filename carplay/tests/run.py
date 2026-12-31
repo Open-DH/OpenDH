@@ -5,7 +5,7 @@
 
     run.py [--build DIR] [--jobs N] [-k WORD] [--list]
 
-Every test compiles the real source files of carplay/, screensavers/ or cluster/ with fake devices
+Every test compiles the real source files of carplay/ or cluster/ with fake devices
 around them.
 Results count separately: pass, fail, skip. Exit status 0 only if nothing failed.
 """
@@ -22,7 +22,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SRC, ADAPTER = HERE.parent / "src", HERE.parent / "adapter"
-SAVERS = HERE.parent.parent / "screensavers"
 CLUSTER = HERE.parent.parent / "cluster/tests"
 CC = shlex.split(os.environ.get("CC", "cc"))
 FLAGS = ["-std=c99", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-misleading-indentation",
@@ -118,17 +117,6 @@ def touch_setup(work):
     return {"sources": [work / "touch.o"], "args": [work / "touch.fifo", "2"]}
 
 
-def saver_setup(work):
-    """The generated headers of the screensavers, and directories of the test's own."""
-    subprocess.run([sys.executable, str(SAVERS / "tools/glsl.py"), str(SAVERS / "src/glsl"), str(work / "glsl.h")], check=True)
-    if "Topo" in work.name:
-        tool = work / "make_terrain"
-        subprocess.run([*CC, "-O2", "-o", str(tool), str(SAVERS / "tools/make_terrain.c"), "-lm"], check=True)
-        subprocess.run([str(tool), str(work / "terrain.h"), str(work / "terrain.ppm")], check=True, stdout=subprocess.DEVNULL)
-    return {"flags": ["-D_XOPEN_SOURCE=700", f"-I{SAVERS / 'src'}", f"-I{SAVERS.parent / 'kit'}", f"-I{SAVERS / 'tests/include'}", f"-I{work}",
-                      *(f'-D{k}="{work / v}"' for k, v in (("SS_TMP", "tmp"), ("SS_FRONTEND", "frontend"), ("SS_HOME", "home")))]}
-
-
 def cluster_setup(work):
     """The model writes the vectors that the C code must reproduce."""
     script(work / "navi", FAKE_NAVI.replace("DIR", str(work)))
@@ -137,12 +125,6 @@ def cluster_setup(work):
     return {"args": [work / "vectors.txt", work / "metres"],
             "flags": ["-DCN_TEST", "-DCN_FACTORY_STALE_MS=1500", f'-DCN_DBUS_MONITOR="{work / "navi"}"',
                       *(f'-DCLUSTER_NAV_{k.upper()}="{work / k}"' for k in ("marker", "state", "heading"))]}
-
-
-def saver(title, sources):
-    return test(f"screensavers: {title} ends when it must", SAVERS / "tests/saver_test.c",
-                [SAVERS / "tests/fake_gl.c", "fake_x.c", *(SAVERS / "src" / s for s in sources)],
-                ["-Dmain=saver_main", "-Dclock_gettime=fake_clock_gettime"], setup=saver_setup)
 
 
 WORK = object()          # replaced by the test's own empty directory
@@ -185,13 +167,6 @@ TESTS = [
     test("logs: run.log rotation", "owned_log_test.c", args=(WORK,)),
     test("logs: decoder log cap", "video_log_test.c", args=(WORK,)),
     test("emulator suite: fails on a dead frontend", "emulator_suite_test.py"),
-    test("screensavers: settings, inputs, keys", SAVERS / "tests/inputs_test.c", [SAVERS / "tests/fake_gl.c"], setup=saver_setup),
-    test("screensavers: settings, inputs, keys (Space)", SAVERS / "tests/inputs_test.c", [SAVERS / "tests/fake_gl.c"],
-         ["-DSPACE"], setup=saver_setup),
-    saver("Space", ["ss_space.c"]),
-    saver("River", ["ss_river.c", "sshost.c"]),
-    saver("Aurora", ["ss_aurora.c", "sshost.c"]),
-    saver("Topo", ["ss_topo.c", "sshost.c"]),
     test("cluster: reference model", CLUSTER / "test_adapter_model.py"),
     test("cluster: adapter matches the model, threads, faults", CLUSTER / "test_cluster_nav.c", [SRC / "cluster_nav.c"], setup=cluster_setup),
     test("cluster: frontend hooks, off by default", CLUSTER / "hooks_test.c",

@@ -370,12 +370,22 @@ DBusMessage *cnshim_rewrite(DBusMessage *msg)
     return rep;
 }
 
+/* The library behind us. RTLD_NEXT sees only the program's own libraries, but a program can bring
+ * libdbus in later through a plug-in (tracker-store does): then RTLD_NEXT finds nothing, and the
+ * call through it ended that program at address 0 in every session (QEMU). */
+static void *next_dbus(const char *name)
+{
+    void *f = dlsym(RTLD_NEXT, name), *h;
+    if (!f && (h = dlopen("libdbus-1.so.3", RTLD_LAZY | RTLD_NOLOAD))) f = dlsym(h, name);
+    return f;
+}
+
 dbus_bool_t dbus_connection_send(DBusConnection *c, DBusMessage *m, uint32_t *serial)
 {
     static dbus_bool_t (*real)(DBusConnection *, DBusMessage *, uint32_t *);
     DBusMessage *rep;
     dbus_bool_t r;
-    if (!real) real = (dbus_bool_t (*)(DBusConnection *, DBusMessage *, uint32_t *))dlsym(RTLD_NEXT, "dbus_connection_send");
+    if (!real) real = (dbus_bool_t (*)(DBusConnection *, DBusMessage *, uint32_t *))next_dbus("dbus_connection_send");
     if (!(rep = cnshim_rewrite(m))) return real(c, m, serial);
     r = real(c, rep, serial);
     D.unref(rep);
@@ -388,7 +398,7 @@ dbus_bool_t dbus_connection_send_with_reply(DBusConnection *c, DBusMessage *m, D
     DBusMessage *rep;
     dbus_bool_t r;
     if (!real) real = (dbus_bool_t (*)(DBusConnection *, DBusMessage *, DBusPendingCall **, int))
-                   dlsym(RTLD_NEXT, "dbus_connection_send_with_reply");
+                   next_dbus("dbus_connection_send_with_reply");
     if (!(rep = cnshim_rewrite(m))) return real(c, m, p, timeout);
     r = real(c, rep, p, timeout);
     D.unref(rep);
@@ -400,7 +410,7 @@ DBusMessage *dbus_connection_send_with_reply_and_block(DBusConnection *c, DBusMe
     static DBusMessage *(*real)(DBusConnection *, DBusMessage *, int, DBusError *);
     DBusMessage *rep, *r;
     if (!real) real = (DBusMessage *(*)(DBusConnection *, DBusMessage *, int, DBusError *))
-                   dlsym(RTLD_NEXT, "dbus_connection_send_with_reply_and_block");
+                   next_dbus("dbus_connection_send_with_reply_and_block");
     if (!(rep = cnshim_rewrite(m))) return real(c, m, timeout, err);
     r = real(c, rep, timeout, err);
     D.unref(rep);

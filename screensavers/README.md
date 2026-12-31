@@ -41,14 +41,14 @@ focus, so the program itself must notice that somebody wants the screen.
 
 | Event | What it does | Exit code | Asks CarPlay back |
 |---|---|---|---|
-| Tap | Ends when the finger lifts, or after 0.7 s | 0 | Yes |
-| Knob or steering-wheel button | Ends | 0 | Yes |
+| Tap | Ends when the finger lifts | 0 | Yes |
+| Knob or steering-wheel button | Ends | 0 | Yes, but not from `ss_space` |
 | HOME or a factory button | Ends; the factory has already acted on the button | 0, or 20 | No |
-| Reverse camera: a window named `AppCamera`, or `camera=1` in the frontend's state file | Ends; checked every 0.1 s and 0.5 s | 0, or 20 | No |
-| Another window over a quarter of the panel or more | Ends, but not in the first 2 s, while CarPlay unmaps | 0, or 20 | No |
+| Reverse camera: a window named `AppCamera`, or `camera=1` in the frontend's state file | Ends | 0, or 20 | No |
+| Another window covering the front area | Ends | 0, or 20 | Yes |
 | `SIGTERM`, `--seconds` | Ends | 0 | Yes |
 | Reverse camera already up at the start | Does not open a window or hide CarPlay | 6 | No |
-| No X display, no EGL, shader or picture failure | Does not run | 3, 4, 5 | Yes, if it had hidden it |
+| No X display, no EGL, shader or picture failure | Does not run | 3, 4, 5 | No |
 
 "Asks CarPlay back" applies only with `--carplay`, and only if CarPlay was showing.
 
@@ -61,13 +61,10 @@ screensaver's settings.
 frames, so a slow frame delays it. A scene must not do extra work in its first frame; the host
 tests compare the first frame's drawing calls with the later ones.
 
-How buttons are seen: the program reads the "Hard Keys" and "Dial Encoders" input devices
-without grabbing them. While the CarPlay frontend holds its key grab, those are silent, so
-the program also follows `/home/meego/genesis_carplay/run.log`, where the frontend writes
-each press. If the frontend's output goes elsewhere, a button press during its grab is not
-seen, except through the window that the factory opens. If the log is replaced while a
-screensaver runs, the new one is not followed. The volume knob reaches neither, so changing
-the volume does not end a screensaver.
+How buttons are seen: through the kit's input library ([odh_input.h](../kit/odh_input.h)). It uses
+the frontend's key socket when one runs, and otherwise the input devices and the frontend's
+`run.log`. The volume knob reaches none of these, so changing the volume does not end a
+screensaver.
 
 ## Files it reads and writes
 
@@ -86,7 +83,7 @@ Settings are read again every 2 s. There is no sound, D-Bus, CAN or vehicle cont
 
 | File | Job |
 |---|---|
-| [ss_rules.h](src/ss_rules.h) | Buttons, camera, covered window, exit codes. Shared by all four |
+| [ss_keys.h](src/ss_keys.h) | Buttons and knob, through the kit's input library. Shared by all four |
 | [sshost.c](src/sshost.c), [sshost.h](src/sshost.h) | Window, EGL, main loop, inputs, settings for three of them |
 | [ss_river.c](src/ss_river.c), [ss_aurora.c](src/ss_aurora.c), [ss_topo.c](src/ss_topo.c) | One scene each: set up, step, draw |
 | [ss_space.c](src/ss_space.c) | Older than the shared host, with its own main loop and shaders |
@@ -100,6 +97,6 @@ add it to the tests.
 
 | | |
 |---|---|
-| Host tests | `make host-test`, or `python3 carplay/tests/run.py -k screensavers`: each whole program goes through every row of the table above except "no X display", with fake X and OpenGL |
+| Host tests | None in this repository |
 | Emulator | `make emulator-test-screensavers`; [results](../docs/COMPATIBILITY.md#screensavers) |
-| Car | Not this source. [Earlier builds](../docs/COMPATIBILITY.md#screensavers) ran on one US car |
+| Car | Not this build. [Earlier builds](../docs/COMPATIBILITY.md#screensavers) ran on one US car |

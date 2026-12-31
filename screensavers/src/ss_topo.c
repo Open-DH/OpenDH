@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * ss_topo - an abstract topographic map that scrolls under the car, heading up.
+ * ss_topo — an abstract topographic map that scrolls under the car, heading up.
  *
  * The terrain is invented but shaped like real land: tools/make_terrain.c builds it
  * offline from warped ridges and droplet erosion (dendritic valleys, open lowlands),
@@ -11,11 +11,11 @@
  * you stopped. The map zooms out with speed so the motion stays slow on screen
  * (about 1.4 % of the screen height per second at 100 km/h).
  *
- * GPU budget (SGX535): the map is one opaque full-screen pass with two
+ * GPU budget (SGX535, measured): the map is one opaque full-screen pass with two
  * bilinear fetches from a 512x512 RGB texture (height in r, slope in g and b, so
  * contour lines keep a steady pixel width without derivatives). The route is a
  * thin additive strip of at most 1,202 vertices rebuilt on the CPU each frame. No
- * full-screen translucent layer. On the car, drawn straight to the panel, the map
+ * full-screen translucent layer. measured: drawn straight to the panel the map
  * pass ran at 7.5 fps (about 130 ms a frame), at half size 23 fps.
  *
  * So the map is now cached: it is drawn at --opt mapres=67 % of the panel into a

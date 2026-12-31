@@ -21,7 +21,8 @@ This repository is the source of OpenDH 0.6.1 as far as it can be shared.
 
 * Names of unpublished apps, references to unpublished notes and dated bench notes were taken out of
   comments and identifiers. Programs built here are not byte for byte the release's.
-* The HOME overlay holds only the Apps and Repair buttons. See [HOME](../homescreen/README.md#the-overlay).
+* The HOME overlay holds the two visible buttons of the release. Its hidden buttons and recovery
+  panel for unpublished work are left out. See [HOME](../homescreen/README.md#the-overlay).
 * The dashboard route is `/launch/apps`, and the launcher has no route for unpublished apps.
 * The screensaver picker does not start a speed recorder.
 * The catalog is named `opendh-apps` and is signed with your key.
