@@ -47,8 +47,8 @@ make host-test      # a C compiler and Python 3.8+ are enough
 |---|---|
 | `carplay/adapter/` | USB client and session protocol for the CPC200-CCPA |
 | `carplay/src/` | The frontend: video, playback, microphone, input, factory hand-over |
-| `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the screensaver and cluster tests |
-| `screensavers/` | Space, River, Aurora and Topo, and the picker for the first three: source, shaders, tests |
+| `carplay/tests/` | Host tests of the same source files, with fake devices. The runner also runs the cluster tests |
+| `screensavers/` | Space, River, Aurora and Topo, and the picker for the first three: source, shaders, emulator tests |
 | `apps/` | Manager, the CarPlay and Android Auto screen, the apps dashboard and Hello |
 | `kit/` | The App Kit the apps are built on |
 | `homescreen/` | OpenDH's entries on the factory HOME wheel, and the services behind the HOME buttons |
