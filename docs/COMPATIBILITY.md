@@ -24,22 +24,26 @@ Three versions matter:
 |---|---|
 | The frontend installed in one US car | Daily use: picture, touch, keys, music, Siri and calls in both directions |
 | That version plus two fixes | Emulator only. The fixes: return to the factory screen when the phone leaves but the adapter stays; tolerate a late first key frame |
-| **This source** | The second version plus the microphone and prompt changes in the [audio guide](AUDIO.md), with newer [cluster and HUD guidance](../cluster/README.md) (off by default) and rewritten comments |
+| **This source** | OpenDH 0.6.1 as far as it can be [shared](EXCLUDED.md). Its CarPlay frontend descends from the second version, with later changes such as those in the [audio guide](AUDIO.md), Android Auto and newer [cluster and HUD guidance](../cluster/README.md) (off by default) |
 
 So nothing here was compiled from this repository and then driven. The DevKit's compiler
 (GCC 4.6) is also not the one that built the installed program.
 
 ## Test results for this preview
 
-| Check | Result |
+This source is an export of OpenDH 0.6.1 ([where it differs](EXCLUDED.md#where-this-source-differs-from-the-061-release)).
+0.6.1 was tested in the emulator and has not been in a car yet. The guest ran software `DH.USA.SOP.10.031`
+with a simulated adapter, phone, video decoder and software graphics. These journeys are not in this
+repository.
+
+| 0.6.1 in the emulator | Result |
 |---|---|
-| Host tests | 42 passed, 0 failed, 0 skipped |
-| Build with the DevKit compiler | No warnings. The emulator results below used this build |
-| ABI check | Passes. The newest glibc symbol it needs is 2.7; the head unit has 2.15 |
-| Emulator, CarPlay suite | 20 passed, 0 failed, 0 skipped. Adapter, phone and video output are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
-| Emulator, sound suite | 14 passed, 0 failed, 0 skipped. Same simulated parts, DevKit and software, and a simulated MICOM |
-| Both suites with cluster/HUD navigation on | 20 and 14 passed, 0 failed. Also simulated: the CAN bus, the phone's guidance and the idle factory navigation. The stand-ins are not in this repository |
-| Real adapter, real phone, car | Not run with this source |
+| CarPlay and Android Auto: choose, open, hand over, remove, reinstall | 106 checks, 0 failed |
+| Safe mode | 61 checks, and 41 with both phone apps installed, 0 failed |
+| HOME wheel: four layouts, fallbacks, Repair, removal | Every phase passed, across several resumed runs |
+| Repair at the next start | 33 checks passed |
+| Later update through Manager (on an earlier build of 0.6.1) | 18 checks passed |
+| Installer update, Repair, roll back and remove screens | 81 checks passed |
 
 ## Screensavers
 
@@ -59,18 +63,17 @@ black until then, so that the reverse camera never waits for a whole map.
 
 | Check of this source | Result |
 |---|---|
-| Host tests | 6 of the 42 above |
-| Build with the DevKit compiler, ABI check | No warnings; passes |
-| Emulator, screensaver suite | 75 passed, 0 failed, 0 skipped. OpenGL ES, adapter and phone are simulated. DevKit revision as in [devkit.json](../devkit.json), software `DH.USA.SOP.10.031` |
-| Car | Not run |
+| Host tests | None in this repository |
+| Build with the DevKit compiler | Builds |
+| Car | Not in a car yet |
 
 ## Cluster and HUD guidance
 
 Optional, off by default, and it transmits on the car's CAN bus when on. The version before this one runs on
-one US car. **This version has not run on a car**: 4 of the 42 host tests above
-cover it, and the library for the factory navigation [ran in the emulator](../cluster/README.md#the-proxy-library-in-the-emulator). The head-unit
-build passes, and the factory navigation library passes the ABI check except for the one library
-path that is [meant to be there](../cluster/README.md#build-and-test). Other regions: unknown, and
+one US car. **This version has not run on a car.** Host tests cover it. An earlier version of the
+library for the factory navigation [ran in the emulator](../cluster/README.md#the-proxy-library-in-the-emulator).
+That library has one path the ABI check reports, which is
+[meant to be there](../cluster/README.md#build-and-test). Other regions: unknown, and
 nothing checks the region for you.
 
 ## Known limits
@@ -79,8 +82,8 @@ nothing checks the region for you.
   [up to 20 minutes](../cluster/README.md#when-the-arrow-goes-away).
 - **No way to install it.** The [installer](../installer/README.md) and its
   [on-device applet](../installer/applet/README.md) are source for review. The applet
-  assumes an already-provisioned unit; first installation, starting at boot and the Home
-  icon are not here.
+  assumes an already-provisioned unit. First installation is not here, and only it would
+  set up the start-up guard that mounts the [HOME entries](../homescreen/README.md).
 - **Bluetooth and factory calls** at the same time as CarPlay voice: untested and
   unsupported ([details](AUDIO.md#bluetooth-factory-calls-and-who-owns-the-microphone)).
 - **Loud speech clips** in the converter, before our code.

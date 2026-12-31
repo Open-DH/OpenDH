@@ -68,6 +68,8 @@ anything until they hold the hashes of known files and its own opt-in file exist
 
 ### The proxy library in the emulator
 
+These runs were made with an earlier `cnshim.c`.
+
 The DevKit's emulator with a copy of the owner's navigation card: the factory UI manager started the real
 AppNavi itself, signature check included. A small script played the part of the frontend.
 
@@ -97,8 +99,8 @@ Open points:
 ## Evidence and limits
 
 - **On a car:** the previous version (v5.1) runs on one US car. This version (v5.2) adds the stale guidance
-  rules above. The adapter has only run in host tests, the
-  shim also in the emulator.
+  rules above. The adapter has only run in host tests; an
+  earlier shim also ran in the emulator.
 - **One car.** Only the US 9.2-inch premium head unit with its cluster and HUD was tested. Other regions,
   model years and head units are unknown, and there is no automatic check for them yet.
 - **Map updates bring another AppNavi.** The shim finds functions by name, not by address. The version on

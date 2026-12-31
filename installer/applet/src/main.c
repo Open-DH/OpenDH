@@ -16,7 +16,7 @@
  * leave with 20, Back exits 0), odh_guard (reverse camera / factory cover),
  * odh_input (key-event socket or passive evdev/run.log; never grabs), odh_gl
  *
- * Drawing is Manager's Heritage look (opendh_apps/look), built into this binary:
+ * Drawing is Manager's Heritage look (apps/look), built into this binary:
  * recovery loads nothing from Manager, Dashboard or any shared OpenDH file.
  *
  * There is no reliable parking signal for an unprivileged app; the app shows a

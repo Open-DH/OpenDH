@@ -128,8 +128,8 @@ mounted screen also stays. That is an open item.
 
 Everything below is **simulated**. No car was involved.
 
-**Unit tests** (in `tests/`): 155 pass on Python 3 and on the head unit's Python 2.6.4, run on a
-computer from a copy of its root image. They stop the installer at every named
+**Unit tests** (in `tests/`): for an earlier version of this code, 155 passed on Python 3 and on
+the head unit's Python 2.6.4, run on a computer from a copy of its root image. They stop the installer at every named
 step of an install and an upgrade and compare the whole tree afterwards.
 
 **Emulator:** the unit's own kernel and factory software in QEMU. All 48 scenarios passed, each

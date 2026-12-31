@@ -7,7 +7,7 @@ Off-white with one amber element, round 8-unit strokes on a 128 grid, the same
 language as the Apps dashboard icons. Solid colours only, so ImageMagick's
 built-in SVG renderer draws them faithfully. Run it after changing a shape:
 
-    python3 opendh_apps/manager/tools/make_icons.py
+    python3 apps/manager/tools/make_icons.py
 """
 import os
 import subprocess
