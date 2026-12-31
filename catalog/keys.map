@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 OpenDH Contributors
+# SPDX-License-Identifier: MPL-2.0
+# Steering-wheel buttons to CarPlay and Android Auto actions, as measured on one US 2015
+# Genesis. Check the codes on your own car. Pass your own file with build.py --keys.
+#
+#   code action
+#
+# Actions: next prev playpause pause voice mute show forward swallow
+#   voice    the assistant button is held for as long as the wheel button is
+#   swallow  consumed with no action, so the factory never sees the extra hold codes
+#   mute     toggles the projected audio only; the factory mute state is not touched
+#   forward  handed back to the factory untouched
+64 next
+65 prev
+59 voice
+76 swallow
+74 swallow
+63 mute

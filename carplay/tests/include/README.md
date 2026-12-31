@@ -8,4 +8,3 @@ headers, and struct layouts differ from the real ones.
 **Never use this directory for a target build.** The top-level `Makefile` uses the real headers
 of the SDK. `stub_libs.c` holds the matching function bodies: every device is absent.
 
-EGL and OpenGL ES are in `screensavers/tests/include/`, with the bodies in `screensavers/tests/fake_gl.c`.

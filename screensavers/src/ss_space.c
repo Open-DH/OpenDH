@@ -1,37 +1,46 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * ss_space - a deep-space starfield.
+ * ss_space — a deep-space starfield screensaver for the Genesis Premium head unit.
  *
- * Three star layers over a slow two-layer nebula. Parked, every star floats and twinkles in
- * place. Moving, the field pours toward you with the car's speed: the nearest stars stretch
- * into streaks, the view widens and cools toward blue-white, and turns slide the sky sideways
- * and bank it. Nearer layers move more (parallax) and react a little later (inertia).
+ * Three star layers over a slow two-layer nebula. Parked, every star floats and
+ * twinkles in place. Moving, the field pours toward you with the car's speed:
+ * the nearest stars stretch into streaks, the view widens and cools toward
+ * blue-white, and turns slide the sky sideways and bank it. Nearer layers move
+ * more (parallax) and react a little later (inertia), so it feels like gliding
+ * through space rather than a screen effect.
  *
- * GPU budget, measured on the car's SGX535: an empty swap paces at about 60 Hz, opaque layers
- * are nearly free, each further full-screen translucent layer costs about 9.4 ms, and 2,000
- * point sprites hold 60 fps. So: one opaque background, about 1,930 small points and 110 thin
- * streak lines. All motion is computed in the vertex shader; the CPU only smooths the inputs
- * and sets uniforms.
+ * GPU budget (measured on a car): an empty swap paces at
+ * ~60 Hz, opaque layers are nearly free, each extra full-screen translucent layer
+ * costs ~9.4 ms, ~2,000 point sprites hold 60 fps. So: one opaque background,
+ * ~1,930 small points and ~120 thin streak lines. All motion is computed in the
+ * vertex shader; the CPU only smooths the inputs and sets uniforms.
  *
- * Inputs: --demo plays a synthetic drive. Otherwise the input file is read a few times a
- * second for "speed_kmh yaw_deg_per_s". Nothing in this repository writes it. No file means
- * parked: everything just floats.
+ * Inputs: --demo plays a synthetic drive. Otherwise, if --input FILE exists, it
+ * is re-read a few times a second for "speed_kmh yaw_deg_per_s" (the telemetry
+ * provider is not installed yet; anything that writes the file can drive it).
+ * No input means parked: everything just floats.
  *
- * It ends by the same rules as the others (ss_rules.h, sshost.c). It is older than sshost and
- * keeps its own main loop.
+ * Safety: draws one override-redirect window over the front panel and nothing
+ * else. Any touch or key ends it. It also ends at once if the factory reverse
+ * camera window (AppCamera) is mapped or the CarPlay state file says camera=1,
+ * and when any other window is raised over it (factory screens, popups). No
+ * MICOM, no audio, no files written except, with --carplay, the frontend's own
+ * hide/show control files; "show" is sent on exit only if CarPlay was in the
+ * foreground when the screensaver started and the exit was not the camera.
+ *
+ * The GLSL below is also the source of the web preview
+ * (tools/make_preview.py extracts it), so the preview shows these exact shaders.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 #include <EGL/egl.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/time.h>
 #include <GLES2/gl2.h>
-
-#include "ss_rules.h"
-#include "odh_guard.h"
 
 #include <math.h>
 #include <signal.h>
@@ -160,7 +169,7 @@ static const char *BG_FS =
     "}\n";
 
 /* The nebula is drawn at a quarter of the panel's size into a texture, then
-   stretched over the screen with one fetch: measured on the car, the full-size nebula pass
+   stretched over the screen with one fetch: measured the full-size nebula pass
    alone held the SGX535 to 29 fps, the three star layers alone ran at 64; at a
    quarter size the nebula alone ran at 49, at an eighth 57. The clouds are soft,
    so the low resolution barely shows, and they drift slowly, so the target is
@@ -214,6 +223,7 @@ static const char *FLAT_FS =
 
 /* --------------------------------------------------------------- scene --- */
 
+/* Shared with tools/make_preview.py: keep the numbers in one place there too. */
 #define N_DUST    1300
 #define N_STARS    520
 #define N_NEAR     110
@@ -242,15 +252,12 @@ typedef struct {
 } layer_t;
 
 static layer_t g_layers[3] = {
-    { .name = "dust", .n = N_DUST, .size_min = 1.0f, .size_max = 2.0f, .maxsize = 4.0f, .bright_min = 0.22f,
-      .bright_max = 0.50f, .wander = 0.025f, .tau = 0.5f, .flow = 1.00f, .streaks = 0 },
-    { .name = "stars", .n = N_STARS, .size_min = 2.0f, .size_max = 6.5f, .maxsize = 16.0f, .bright_min = 0.40f,
-      .bright_max = 0.95f, .wander = 0.050f, .tau = 0.8f, .flow = 0.90f, .streaks = 0 },
-    { .name = "near", .n = N_NEAR, .size_min = 3.0f, .size_max = 9.0f, .maxsize = 26.0f, .bright_min = 0.60f,
-      .bright_max = 1.00f, .wander = 0.080f, .tau = 1.1f, .flow = 1.00f, .streaks = 1 },
+    { "dust",  N_DUST,  1.0f, 2.0f,  4.0f, 0.22f, 0.50f, 0.025f, 0.5f, 1.00f, 0, 0, {0}, {0}, 0, 0, 0, 0 },
+    { "stars", N_STARS, 2.0f, 6.5f, 16.0f, 0.40f, 0.95f, 0.050f, 0.8f, 0.90f, 0, 0, {0}, {0}, 0, 0, 0, 0 },
+    { "near",  N_NEAR,  3.0f, 9.0f, 26.0f, 0.60f, 1.00f, 0.080f, 1.1f, 1.00f, 1, 0, {0}, {0}, 0, 0, 0, 0 },
 };
 
-/* The motion model, in one place.
+/* The motion model, in one place (make_preview.py mirrors it).
    sp = speed / 130 km/h, capped at 1.5.  */
 #define FLOW_IDLE    0.012   /* depth/s drift when parked                     */
 #define FLOW_SPEED   0.48    /* depth/s added at sp = 1                       */
@@ -476,11 +483,77 @@ static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 static int on_xerr(Display *d, XErrorEvent *e) { (void)d; (void)e; return 0; }
 
-static hk_watch g_keys;
+#define CP_STATE "/tmp/genesis_carplay_state"
+
+static void touch_file(const char *p)
+{
+    FILE *f = fopen(p, "a");
+    if (f) fclose(f);
+}
+
+/* Value of "key=" in the CarPlay frontend's state file, or -1. */
+static int state_flag(const char *key)
+{
+    char line[128];
+    size_t kl = strlen(key);
+    int v = -1;
+    FILE *f = fopen(CP_STATE, "r");
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f))
+        if (!strncmp(line, key, kl) && line[kl] == '=') { v = atoi(line + kl + 1); break; }
+    fclose(f);
+    return v;
+}
+
+/* 0 = ours is on top; 1 = reverse camera is up (anywhere in the stack);
+   2 = another viewable window covers a quarter of the panel above ours. */
+static int stack_check(Display *dpy, Window self, int W, int H, char *who, size_t wl)
+{
+    Window rr, pr, *kids = NULL;
+    unsigned n = 0, i;
+    int above = 0, res = 0;
+    who[0] = 0;
+    if (!XQueryTree(dpy, DefaultRootWindow(dpy), &rr, &pr, &kids, &n)) return 0;
+    for (i = 0; i < n && res != 1; i++) {      /* bottom to top */
+        XWindowAttributes ka;
+        char *nm = NULL;
+        long ix, iy;
+        if (kids[i] == self) { above = 1; continue; }
+        if (!XGetWindowAttributes(dpy, kids[i], &ka) || ka.map_state != IsViewable) continue;
+        if (XFetchName(dpy, kids[i], &nm) && nm) {
+            if (strstr(nm, "AppCamera")) { res = 1; snprintf(who, wl, "%s", nm); }
+            else if (above && res == 0) snprintf(who, wl, "%s", nm);
+            XFree(nm);
+        }
+        if (res == 1 || !above || res == 2) continue;
+        ix = (long)(ka.x + ka.width < W ? ka.x + ka.width : W) - (ka.x > 0 ? ka.x : 0);
+        iy = (long)(ka.y + ka.height < H ? ka.y + ka.height : H) - (ka.y > 0 ? ka.y : 0);
+        if (ix > 0 && iy > 0 && ix * iy * 4 >= (long)W * H) {
+            res = 2;
+            if (!who[0]) snprintf(who, wl, "0x%lx", (unsigned long)kids[i]);
+        } else {
+            who[0] = 0;
+        }
+    }
+    if (kids) XFree(kids);
+    return res;
+}
+
+/* ---------------------------------------------------------- hard keys --- */
+
+/* Physical buttons and the knob, from the shared rule in hu_hardkeys.h: the MICOM
+ * evdev nodes plus the CarPlay frontend's run.log, read through odh_input (ss_keys.h).
+ * Volume is handled by the MICOM in hardware and reaches neither, so turning the
+ * volume does not end the screensaver. Any class ends it; HOME or a factory button
+ * also tells the Apps dashboard not to come back (exit code 20). */
+#include "odh_hardkeys.h"
+#include "odh_guard.h"
+
+#include "ss_keys.h"
 
 /* ------------------------------------------------------------ settings --- */
 
-/* Settings file, read again every 2 s:
+/* Owner settings, written by the AO dashboard (or by hand), re-read every 2 s:
  *   clock=1           big faint clock behind the stars (0 = off)
  *   clock24=0         24-hour clock
  *   clock_style=glow  glow (big, thin, light sweep) | stars (constellation) | corner
@@ -490,7 +563,7 @@ static hk_watch g_keys;
  *   utc_offset_min=   minutes east of UTC for the clock and colours; empty = the
  *                     HU's own local time
  * Unknown keys and bad values are ignored; a missing file means the defaults. */
-#define SPACE_CONF SS_HOME "/space.conf"
+#define SPACE_CONF "/home/meego/genesis_space/space.conf"
 
 typedef struct {
     int clock, clock24, clock_style, color, events, have_offset, offset_min;   /* color: 0 auto 1 night 2 twilight 3 day */
@@ -820,11 +893,11 @@ static void bind_layer(const layer_t *L, int stride_verts)
 
 int main(int argc, char **argv)
 {
-    int W = 1280, H = 720, i, demo = 0, carplay = 0, calm = 0, bring_back = 0, by_camera = 0, by_key = 0,
-        pressed = 0, held = 0, factory, in_app = getenv("SS_APP") && !strcmp(getenv("SS_APP"), "1");
+    int W = 1280, H = 720, i, demo = 0, carplay = 0, calm = 0, cp_was_visible = 0, by_camera = 0, by_key = 0,
+        pressed = 0, held = 0, in_app = getenv("SS_APP") && !strcmp(getenv("SS_APP"), "1");
     double press_t = 0.0;
     double max_seconds = 0.0;
-    const char *input = SS_TMP "/ss_space_input";
+    const char *input = "/tmp/ss_space_input";
     const char *why = "stopped";
     char who[64] = "";
     Display *dpy;
@@ -884,7 +957,7 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_sig);
 
     if (state_flag("camera") == 1) { printf("ss_space: reverse camera active, not starting\n"); return 6; }
-    if (carplay) bring_back = (state_flag("hidden") == 0);
+    if (carplay) cp_was_visible = (state_flag("hidden") == 0);
 
     dpy = XOpenDisplay(NULL);
     if (!dpy) { printf("ss_space: no X display\n"); return 3; }
@@ -896,6 +969,7 @@ int main(int argc, char **argv)
     }
     {
         XSetWindowAttributes swa;
+        odh_guard guard;
         memset(&swa, 0, sizeof(swa));
         swa.override_redirect = True;
         swa.background_pixel = BlackPixel(dpy, DefaultScreen(dpy));
@@ -904,46 +978,33 @@ int main(int argc, char **argv)
                             CopyFromParent, InputOutput, CopyFromParent,
                             CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
         XStoreName(dpy, win, "ss_space");
-        odh_guard guard;
         XMapRaised(dpy, win);
         XSync(dpy, False);
-        odh_guard_init(&guard, dpy, win);
+        odh_guard_init(&guard, dpy, win);     /* the push that ends us must not reach the factory too */
     }
-    if (carplay) touch_file(CP_HIDE);
+    if (carplay) touch_file("/tmp/genesis_carplay_hide");
 
     ed = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (ed == EGL_NO_DISPLAY || !eglInitialize(ed, NULL, NULL)) {
-        printf("ss_space: EGL init failed\n");
-        return ss_fail(bring_back, 4);
-    }
+    if (ed == EGL_NO_DISPLAY || !eglInitialize(ed, NULL, NULL)) { printf("ss_space: EGL init failed\n"); return 4; }
     {
         EGLint want[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                           EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE };
         EGLint cattr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-        if (!eglChooseConfig(ed, want, &cfg, 1, &n) || n < 1) {
-            printf("ss_space: no config\n");
-            return ss_fail(bring_back, 4);
-        }
+        if (!eglChooseConfig(ed, want, &cfg, 1, &n) || n < 1) { printf("ss_space: no config\n"); return 4; }
         es = eglCreateWindowSurface(ed, cfg, (EGLNativeWindowType)win, NULL);
         ctx = eglCreateContext(ed, cfg, EGL_NO_CONTEXT, cattr);
         if (es == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT || !eglMakeCurrent(ed, es, es, ctx)) {
             printf("ss_space: EGL surface/context failed\n");
-            return ss_fail(bring_back, 4);
+            return 4;
         }
         eglSwapInterval(ed, 1);
     }
 
     for (i = 0; i < 3; i++)
-        if (!layer_init(&g_layers[i])) {
-            printf("ss_space: layer %s failed\n", g_layers[i].name);
-            return ss_fail(bring_back, 5);
-        }
+        if (!layer_init(&g_layers[i])) { printf("ss_space: layer %s failed\n", g_layers[i].name); return 5; }
     bg_prog = link2(BG_VS, BG_FS, "a_pos", NULL);
     neb = make_nebula();
-    if (!bg_prog || !neb) {
-        printf("ss_space: background failed\n");
-        return ss_fail(bring_back, 5);
-    }
+    if (!bg_prog || !neb) { printf("ss_space: background failed\n"); return 5; }
     bu_off = glGetUniformLocation(bg_prog, "u_off");
     bu_off2 = glGetUniformLocation(bg_prog, "u_off2");
     bu_aspect = glGetUniformLocation(bg_prog, "u_aspect");
@@ -954,10 +1015,7 @@ int main(int argc, char **argv)
     bu_blobc = glGetUniformLocation(bg_prog, "u_blobc");
     bu_aspect2 = glGetUniformLocation(bg_prog, "u_aspect2");
     blit_prog = link2(BLIT_VS, BLIT_FS, "a_pos", NULL);
-    if (!blit_prog) {
-        printf("ss_space: blit failed\n");
-        return ss_fail(bring_back, 5);
-    }
+    if (!blit_prog) { printf("ss_space: blit failed\n"); return 5; }
     blit_tex = glGetUniformLocation(blit_prog, "u_tex");
     if (nebdiv < 1) nebdiv = 1;
     NW = W / nebdiv;
@@ -981,10 +1039,7 @@ int main(int argc, char **argv)
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     flat_prog = link2(FLAT_VS, FLAT_FS, "a_pos", "a_a");
-    if (!flat_prog) {
-        printf("ss_space: flat program failed\n");
-        return ss_fail(bring_back, 5);
-    }
+    if (!flat_prog) { printf("ss_space: flat program failed\n"); return 5; }
     fu_col = glGetUniformLocation(flat_prog, "u_col");
     fu_point = glGetUniformLocation(flat_prog, "u_point");
     fu_size = glGetUniformLocation(flat_prog, "u_size");
@@ -1000,9 +1055,9 @@ int main(int argc, char **argv)
     glDisable(GL_DEPTH_TEST);
     glLineWidth(2.0f);
     printf("ss_space: running %dx%d demo=%d calm=%d carplay=%d was_visible=%d (touch or key to exit)\n",
-           W, H, demo, calm, carplay, bring_back);
+           W, H, demo, calm, carplay, cp_was_visible);
 
-    hk_open(&g_keys, stdout);
+    ss_keys_open();
     t0 = tprev = now_s();
     next_log = t0 + 10.0;
     next_watch = t0 + 0.1;
@@ -1024,11 +1079,12 @@ int main(int argc, char **argv)
             XEvent ev;
             XNextEvent(dpy, &ev);
             if (ev.type == KeyPress) { g_stop = 1; why = "touch"; }
-            /* a tap ends it on release; with SS_APP=1 a hold asks for settings */
+            /* a tap ends it on release; under the Screensavers app a hold of
+               0.7 s asks for this screensaver's settings (exit 30) */
             else if (ev.type == ButtonPress) { pressed = 1; press_t = now; }
             else if (ev.type == ButtonRelease && pressed) { g_stop = 1; why = "touch"; }
         }
-        if (pressed && !g_stop && now - press_t >= HOLD_SECS) {
+        if (pressed && !g_stop && now - press_t >= 0.7) {
             g_stop = 1;
             if (in_app) { held = 1; why = "hold"; } else why = "touch";
         }
@@ -1037,7 +1093,7 @@ int main(int argc, char **argv)
            comeback, which would cover what the button opened) */
         if (now >= next_keys) {
             next_keys = now + 0.05;
-            int kc = -1, cls = hk_poll(&g_keys, &kc);
+            int kc = -1, cls = ss_keys_poll(&kc);
             if (cls != HK_NONE && t > 0.4) {
                 g_stop = 1; by_key = cls; why = hk_name(cls);
                 printf("ss_space: %s (code %d)\n", why, kc);
@@ -1342,9 +1398,6 @@ int main(int argc, char **argv)
         }
     }
 
-    /* HOME, a factory button, the camera or another window raised over us: the factory has
-       the screen now, and neither CarPlay nor a launcher may come back over it. */
-    factory = by_key >= HK_NAV || by_camera || !strcmp(why, "covered");
     eglMakeCurrent(ed, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(ed, ctx);
     eglDestroySurface(ed, es);
@@ -1352,15 +1405,19 @@ int main(int argc, char **argv)
     XDestroyWindow(dpy, win);
     XSync(dpy, False);
     XCloseDisplay(dpy);
-    /* Never ask CarPlay back over the camera, over what a button opened, over a screen
-       that covered us, or if it was not showing before. */
-    if (bring_back && !factory) touch_file(CP_SHOW);
+    /* Never ask CarPlay back over the camera, or if it was not showing before. */
+    if (carplay && cp_was_visible && !by_camera && !by_key) touch_file("/tmp/genesis_carplay_show");
     printf("ss_space: exit (%s%s%s)\n", why, who[0] && !strcmp(why, "covered") ? " by " : "",
            !strcmp(why, "covered") ? who : "");
-    if (factory && ss_launched()) {
-        printf("ss_space: leaving to the factory (exit %d)\n", RC_FACTORY);
-        return RC_FACTORY;
+    /* Started from the Apps dashboard: HOME, a factory button, the camera or
+       a factory screen raised over us all mean the factory has the screen now, so
+       the dashboard must not map itself back over it (it exits on 20). A touch or
+       the knob returns to the dashboard. */
+    if (((getenv("AO_DRIVE") && !strcmp(getenv("AO_DRIVE"), "1")) || in_app) &&
+        (by_key >= HK_NAV || by_camera || !strcmp(why, "covered"))) {
+        printf("ss_space: leaving to the factory (exit %d)\n", AD_RC_FACTORY);
+        return AD_RC_FACTORY;
     }
-    if (held) { printf("ss_space: settings requested (exit 30)\n"); return RC_SETTINGS; }
+    if (held) { printf("ss_space: settings requested (exit 30)\n"); return 30; }
     return 0;
 }

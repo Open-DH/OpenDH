@@ -7,7 +7,7 @@
 | Car | 2015 Genesis sedan, US, 9.2-inch premium head unit | Unknown |
 | Head unit | Intel Atom, 32-bit; MeeGo with Linux 2.6.37, glibc 2.15, GStreamer 0.10, X11 | Will not run |
 | Adapter | CarlinKit CPC200-CCPA, model A15W, USB 1314:1520 and 1314:1521 | Other CPC200 models: unknown |
-| Phone | iPhone with wireless CarPlay | Android Auto: not implemented |
+| Phone | iPhone with wireless CarPlay, or an Android phone with wireless Android Auto (experimental, bench only) | Unknown |
 
 The smaller 8-inch head unit is a different computer. Cars from other regions may use the
 same screen with another amplifier, sound layout or software build. **We have no evidence

@@ -1,16 +1,16 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * ss_aurora - northern-lights curtains over a dark ridge.
+ * ss_aurora — northern-lights curtains over a dark ridge.
  *
  * Three ribbons fold and drift across a starry sky behind two ridge silhouettes.
  * Music brightens them, makes them taller and quickens their shimmering rays;
  * speed quickens their drift; turns lean their tops.
  *
- * GPU budget (SGX535): the ribbons are the only translucent area,
+ * GPU budget (SGX535, measured): the ribbons are the only translucent area,
  * about 0.9 of the screen in total (1.1 when loud), so right at the measured
  * one-layer budget (~9.4 ms). Sky and ridges are opaque; 600 small star points.
- * On the car that ran at 13 fps (16 with two ribbons). The sky and ribbons are
+ * measured: that ran at 13 fps (16 with two ribbons). The sky and ribbons are
  * soft, so they are now drawn at 1/4 size (--opt rdiv=N) and stretched; the stars
  * and the ridges, which need crisp edges, are drawn at full size after it.
  * Shaders: src/glsl/aurora.vs, aurora.fs, star.vs, dot.fs, quad.vs, sky.fs, flat.fs.

@@ -471,9 +471,32 @@ def validate_manifest(m, sums, index):
             _need(c["id"] in act_ids, "component %s has overlays but no activation" % c["id"])
 
 
+#: Optional, for on-screen listings only; never affects what is written.
+DISPLAY_KEYS = {"name": 48, "summary": 80, "description": 600, "notes": 600,
+                "icon": 24, "category": 32}
+
+
+def validate_display(c):
+    """Optional display{} and conflicts[] (installer >= 0.3)."""
+    cid = c["id"]
+    shown = c.get("display", {})
+    _need(isinstance(shown, dict), "component %s: display must be an object" % cid)
+    for key, value in shown.items():
+        _need(key in DISPLAY_KEYS, "component %s: unknown display key %r" % (cid, key))
+        _need(_is_str(value) and len(value) <= DISPLAY_KEYS[key],
+              "component %s: display.%s is not a short string" % (cid, key))
+    others = c.get("conflicts", [])
+    _need(isinstance(others, list), "component %s: conflicts must be a list" % cid)
+    for other in others:
+        _need(_is_str(other) and policy.check_id(other) is None and other != cid,
+              "component %s: conflicts entry" % cid)
+
+
 def validate_lifecycle(c):
     """Optional requires[], health[] and min_downgrade (installer >= 0.2)."""
     cid = c["id"]
+    validate_display(c)
+    validate_legacy(c)
     floor = c.get("min_downgrade")
     _need(floor is None or (_is_str(floor) and floor), "component %s: min_downgrade" % cid)
     reqs = c.get("requires", [])
@@ -504,8 +527,30 @@ def validate_lifecycle(c):
 
 # ------------------------------------------------------------------ building
 
+def validate_legacy(c):
+    """Optional legacy[]: earlier builds of this component's own files that an
+    owner may approve taking over (installer >= 0.3.7)."""
+    cid = c["id"]
+    entries = c.get("legacy", [])
+    _need(isinstance(entries, list), "component %s: legacy must be a list" % cid)
+    shipped = [f.get("dst") for f in c.get("files", []) + c.get("hooks", []) if isinstance(f, dict)]
+    seen = set()
+    for e in entries:
+        _need(isinstance(e, dict) and e.get("dst") in shipped and e["dst"] not in seen,
+              "component %s: legacy dst must be a file this component installs" % cid)
+        seen.add(e["dst"])
+        hashes = e.get("sha256")
+        _need(isinstance(hashes, list) and hashes
+              and not [h for h in hashes if not policy.is_hex64(h)],
+              "component %s: legacy sha256" % cid)
+
+
 def _min_installer(comps):
-    """Older installers ignore unknown keys, so bundles that need them say so."""
+    """Older installers ignore unknown keys, so bundles that need them say so.
+    `display` is safe to ignore; `conflicts` is not. `legacy` is safe to ignore
+    (an older installer refuses the existing file)."""
+    if [c for c in comps if c.get("conflicts")]:
+        return "0.3.0"
     for c in comps:
         if c.get("requires") or c.get("health") or c.get("min_downgrade") \
                 or c.get("deps", {}).get("present"):

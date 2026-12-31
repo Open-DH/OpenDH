@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * sshost - the shared runtime of the GLES2 screensavers ss_river, ss_aurora and
+ * sshost — the shared runtime of the GLES2 screensavers ss_river, ss_aurora and
  * ss_topo (ss_space predates it and keeps its own copy).
  *
  * It owns everything that is not the picture: the override-redirect window over
@@ -16,8 +16,8 @@
 #include <GLES2/gl2.h>
 
 /* What the car is doing, smoothed nowhere: scenes do their own easing.
- *  - speed and yaw: /tmp/ss_space_input "speed_kmh yaw_deg_per_s", or the demo
- *    drive. Nothing in this repository writes the file.
+ *  - speed and yaw: /tmp/ss_space_input "speed_kmh yaw_deg_per_s" (ss_telemetry
+ *    writes it; shared with ss_space), or the demo drive.
  *  - music: /tmp/ss_signals, a "music=0..1" line, optional. A file older than
  *    3 s, or no line, is unknown; the host then fills a quiet stand-in and clears
  *    have_music so a scene can tell. */
@@ -55,7 +55,7 @@ void ss_attribs(GLuint vbo, int stride, int s0, int o0, int s1, int o1, int s2, 
 
 /* Render targets: draw a costly, smooth layer at a fraction of the panel and
  * stretch it over the panel in one opaque single-fetch pass. On the SGX535 a full
- * panel of per-pixel arithmetic costs 25-130 ms (measured on the car); the
+ * panel of per-pixel arithmetic costs 25-130 ms (fps test); the
  * stretch costs about what Space's nebula pass does (it holds 57 fps). Draw crisp
  * points and lines after the stretch, at full size. */
 typedef struct { GLuint fbo, tex; int w, h; } ss_rt_t;

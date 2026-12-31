@@ -93,6 +93,10 @@ def unfinished(store, path):
     return data if lost or not data.get("done") else None
 
 
+def selection(bundle):
+    return dict((c["id"], c["version"]) for c in bundle.manifest["components"])
+
+
 def close_interrupted(store, path, echo=None):
     """Give an update cut off by a restart its result.  Run at start-up, after
     recovery: what is installed now decides, not the phase that was reached."""
@@ -103,8 +107,25 @@ def close_interrupted(store, path, echo=None):
     status.data.update(data)
     state = store.read_state() or {"components": {}}
     want = (data.get("bundle"), data.get("version"))
-    have = [(c.get("bundle_id"), c.get("bundle_version")) for c in state["components"].values()]
-    if None not in want and want in have:
+    required = data.get("selected_versions")
+    have = state["components"]
+
+    def matches(cid, version):
+        c = have.get(cid, {})
+        return (c.get("bundle_id"), c.get("bundle_version")) == want and c.get("version") == version
+
+    verified = False
+    if (None not in want and isinstance(required, dict) and required and
+            all(matches(cid, version) for cid, version in required.items())):
+        # Same-version repair does not change the records. Verify the actual
+        # destinations after a cut, including overwritten or missing modes.
+        from . import txn
+        selected = {"components": dict((cid, have[cid]) for cid in required)}
+        try:
+            verified = not txn.installed_integrity(store, selected, modes=True)
+        except (GdhError, ValueError, OSError, IOError, KeyError, TypeError):
+            verified = False
+    if verified:
         status.set("installed", 100, done=True, ok=True, safe_to_remove=True,
                    pending=bool(state.get("pending")))
     else:
@@ -163,6 +184,13 @@ def clear_inbox(store):
 # A change that cannot be made while a factory UI overlay is mounted is recorded
 # here and carried out by `gdh boot`, before the guard mounts anything.
 def stage(store, action, **more):
+    existing = read_staged(store)
+    if existing is not None:
+        previous = dict(existing)
+        previous.pop("time", None)
+        if previous == dict(more, action=action):
+            return
+        raise Refused("another change is waiting for restart")
     doc = dict(more, action=action, time=utcnow())
     # Durable before the user is told to restart: the ignition may go off at once.
     atomic_write(store.p(STAGED_NAME), dumps(doc))

@@ -16,8 +16,9 @@ media is distributed here.
   which checks on hardware remain, and what is still open.
 - [Package format](BUNDLE_FORMAT.md): the exact rules for a `.gdhb` file.
 
-This engine is version **0.2.1**. Compared with 0.2.0 it adds `recover --at-restart` and a `check`
-that knows about mounted factory screens.
+This engine is version **0.3.9**, the one in OpenDH 0.6.1. It can update itself, keep one copy
+of earlier versions for going back, and guard the start of the unit. See [the catalog format](CATALOG.md)
+and [component lifecycle](LIFECYCLE.md).
 
 ## What is here
 
@@ -31,6 +32,35 @@ that knows about mounted factory screens.
 | `host/` | Computer side: make a key, build a package, copy one with commands you supply |
 | `examples/hello/` | The smallest package |
 | `tests/` | Unit tests, on a temporary folder that stands for the unit |
+
+### What stays, and approval (0.3.7)
+
+`check` and `preview` print one `final<TAB>ACTION<TAB>ID<TAB>VERSION<TAB>NAME<TAB>WHY`
+line for every component involved (`install`, `update`, `downgrade`, `repair`,
+`keep`, `remove`, `revert`), shared dependencies included, then
+`installed-sha256 HEX` for the set they were worked out from. Passing that value as
+`--expected-installed` to `update`, `install`, `uninstall`, `rollback` or `restore`
+refuses the change ("selection-changed") if the installed set is no longer the one
+shown; a staged change checks it again at the next start.
+
+### Existing files (0.3.7)
+
+A file that `gdh` did not install is never taken over silently, even when its bytes
+equal the package's. `gdh compat` classes every destination and names what blocks a
+takeover. A component is eligible only when each existing file is identical to the
+shipped one or has a hash listed in the signed component's `legacy` field, is owned
+by the installing account and group, and is not pinned by a startup script. It is
+then taken over only with that component's `--adopt ID=DIGEST` (printed by `compat`,
+refused by `update`). The previous bytes, owner and mode become the factory record, so
+removal puts them back. Startup scripts outside the application layer are reported,
+never edited.
+
+Exit codes: `0` ok; `1` internal error; `2` refused (policy, schema, flags, state,
+`expect_old`, usage, missing confirmation, interrupted transaction present); `3`
+verification failure (bad signature, hash mismatch, malformed archive, post-install or
+post-uninstall check, damaged installed files in `status`); `4` incompatible unit
+(strict gate or overlay stock mismatch); `5` `recover`/`gdh recover` handled an
+interrupted transaction.
 
 ## Run the tests
 

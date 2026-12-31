@@ -159,7 +159,7 @@ emulator. The scenarios can then live here and run through the DevKit, as the Ca
 do.
 
 **Applet:** the C core passes its host checks. Before its import here, the same code ran in the
-private emulator harness with the real `gdh`: install, update, roll back, repair and remove through
+unpublished emulator harness with the real `gdh`: install, update, roll back, repair and remove through
 its own buttons, across restarts. It has not run with OpenGL ES or on a car.
 
 A simulated power cut loses what the kernel had not written yet. It says nothing about the

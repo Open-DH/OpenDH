@@ -7,6 +7,7 @@
 #   1. gdh boot     (as meego) finish an interrupted transaction, or roll back an
 #                   update that was never confirmed healthy
 #   2. guard mount  (root)     apply signed UI overlays, fail closed
+#      guard home   (root)     then the signed HOME wheel entries, if installed
 #   3. hooks        (as meego) start installed components
 #   4. wait for the factory UI, then gdh health (as meego); only on success the
 #                   root guard records this boot as healthy
@@ -46,9 +47,17 @@ if [ "$rc" = 5 ] && [ ! -e "$B/hold" ]; then
 fi
 
 sh "$B/boot_guard.sh" mount >> "$LOG" 2>&1
-say "guard mount: $?"
+guard_rc=$?
+say "guard mount: $guard_rc"
+# 3: the guard is in safe mode but could not record why.
+paused() { [ -e "$B/safe_mode" ] || [ "$guard_rc" = 3 ]; }
 
-if [ ! -e "$B/safe_mode" ]; then
+if ! paused; then
+    sh "$B/boot_guard.sh" home >> "$LOG" 2>&1
+    say "guard home: $?"
+fi
+
+if ! paused; then
     gdh "boot --start-hooks"
     say "hooks: $?"
 fi
@@ -71,8 +80,36 @@ while ! ui_up; do
 done
 sleep "$SETTLE"
 
-if [ -e "$B/safe_mode" ]; then
+if paused; then
     say "safe mode: no health acknowledgement"
+    # Missed boots latched it: tell the owner and offer to turn OpenDH back on.
+    # Every other reason needs repair first, so nothing is offered for those.
+    NOTICE=${GDH_NOTICE:-/home/meego/opendh/apps/installer/installer}
+    case "$(cat "$B/safe_mode" 2>/dev/null)" in
+    boot_pending=*)
+        # An applet from before this mode would open its normal screen at once.
+        # A start that ended without the applet closing by itself is counted: the
+        # car was switched off first, or the applet hung or crashed. After three in
+        # a row it opens only every fifth start, so a broken one is rarely over the
+        # factory screens and the owner never loses the way back.
+        ANSWERED=$R/home/meego/.gdh/notice_closed
+        TRIES=$B/notice_tries
+        if [ -e "$ANSWERED" ] || [ -L "$ANSWERED" ]; then rm -f "$ANSWERED" "$TRIES"; fi
+        t=$(cat "$TRIES" 2>/dev/null)
+        case "$t" in ''|0*|*[!0-9]*|???*) t=0 ;; esac
+        t=$((t + 1))
+        if [ -x "$NOTICE" ] && grep -q -- --paused "$NOTICE" 2>/dev/null; then
+            if [ "$t" -ge 95 ]; then echo 5; else echo "$t"; fi > "$TRIES"
+            sync
+            if [ "$t" -le 3 ] || [ $((t % 5)) = 0 ]; then
+                as_owner "HOME=/home/meego DISPLAY=:0 XAUTHORITY=/home/meego/.Xauthority setsid $NOTICE --paused </dev/null >/tmp/opendh-paused.log 2>&1 & :"
+                say "paused notice: $?"
+            else
+                say "paused notice: not opened on unanswered start $t"
+            fi
+        fi
+        ;;
+    esac
 else
     gdh health
     rc=$?

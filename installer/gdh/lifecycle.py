@@ -104,8 +104,13 @@ def check_requires(store, merged, comps):
 
 
 def check_component_graph(components):
-    """Every installed record's `requires` must be satisfied by the set itself."""
+    """Every installed record's `requires` must be satisfied by the set itself,
+    and no record's `conflicts` may name another member of it."""
     for cid in sorted(components):
+        for other_id in components[cid].get("conflicts", []):
+            if other_id in components:
+                raise Refused("component %s cannot be installed together with %s"
+                              % (cid, other_id), "conflict")
         for req in components[cid].get("requires", []):
             other = components.get(req["component"])
             if other is None:

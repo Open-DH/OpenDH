@@ -452,7 +452,8 @@ class Store(object):
         if not os.path.isdir(d):
             return
         for name in sorted(os.listdir(d)):
-            if name in ("logs", "lock") or (keep_journal and name == "journal.json"):
+            # "replaced" holds the owner's own changed files kept by `gdh restore`.
+            if name in ("logs", "lock", "replaced") or (keep_journal and name == "journal.json"):
                 continue
             self.remove_tree(os.path.join(d, name))
 

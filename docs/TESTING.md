@@ -38,7 +38,6 @@ failed and skipped tests separately. A skipped test gives its reason and is not 
 | Foreground | `-k foreground` | Phone gone with the adapter attached, adapter removed, late key frame, dead decoder, HOME, camera, full-screen factory window, a window that closes during a check |
 | Source ownership | `-k takeover` | User selection, factory takeover, races, no fighting |
 | Input | `-k input` | Touch reader, key grab and return, release, loan to another app |
-| Screensavers | `-k screensavers` | Every way each program ends, its exit code, what it asks of CarPlay, refusal under the camera, settings and input files |
 | Cluster and HUD | `-k cluster` | C code against the reference model, stale guidance, output guard, the AppNavi library on a private D-Bus, off by default |
 | Lifecycle | `-k lifecycle`, `-k whole` | One copy, session replaced under load, workers that fail to start, start and stop of the full program |
 

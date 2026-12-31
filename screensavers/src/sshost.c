@@ -1,25 +1,31 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * sshost - shared runtime of the River, Aurora and Topo screensavers; see sshost.h.
+ * sshost — shared runtime for the GLES2 screensavers; see sshost.h.
  *
- * One override-redirect window over the front panel and nothing else. A tap, the knob or any
- * physical button ends it. It also ends at once if the factory reverse-camera window
- * (AppCamera) is mapped or the CarPlay state file says camera=1, and when another window
- * covering a quarter of the panel is raised over it (after 2 s, while CarPlay unmaps).
- *
- * No vehicle controller, sound, CAN or D-Bus. The only files written are, with --carplay, the
- * frontend's hide and show requests. "show" is sent on exit only if CarPlay was in front when
- * the screensaver started and neither the camera nor a factory button ended it.
+ * Safety, as in ss_space: one override-redirect window over the front panel and
+ * nothing else. A tap, the knob or any physical button ends it (buttons through
+ * the shared rule in hu_hardkeys.h). Started by the Screensavers app (SS_APP=1),
+ * a long press exits 30 so the app can show this screensaver's settings; started
+ * by the Apps dashboard, HOME, a factory button, the camera or a factory
+ * screen exits 20 so nothing comes back over the factory screen. It ends at once if the factory reverse
+ * camera window (AppCamera) is mapped or the CarPlay state file says camera=1,
+ * and when another window covering a quarter of the panel is raised over it
+ * (after a 2 s grace while CarPlay unmaps). No MICOM, no audio, no CAN, no D-Bus;
+ * the only files written are, with --carplay, the frontend's own hide/show
+ * control files. "show" is sent on exit only if CarPlay was in the foreground
+ * when the screensaver started and the exit was not the camera.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include "sshost.h"
-#include "ss_rules.h"
 #include "odh_guard.h"
+#include "ss_keys.h"
+#include "odh_hardkeys.h"
 #include "glsl.h"
 
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 
 #include <math.h>
 #include <signal.h>
@@ -30,8 +36,12 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Settings: <dir>/<name>.conf, where name drops the "ss_" prefix (river.conf). Read again
- * every 2 s.
+#define CP_STATE "/tmp/genesis_carplay_state"
+#define RC_SETTINGS 30          /* long press under the Screensavers app        */
+#define HOLD_SECS 0.7
+
+/* Owner settings, written by the Screensavers app: <dir>/<name>.conf, where name
+ * drops the "ss_" prefix (river.conf). Re-read every 2 s.
  *   reaction=1.0   scales every movement (0.5 .. 2.0)
  *   bright=1.0     overall brightness (0.5 .. 1.5)
  *   music=1        0: ignore the music signal (quiet stand-in) */
@@ -44,7 +54,7 @@ static void conf_read(const char *name, ss_conf_t *c)
     FILE *f;
     c->reaction = 1.0; c->bright = 1.0; c->music = 1;
     if (!strncmp(name, "ss_", 3)) name += 3;
-    snprintf(path, sizeof(path), "%s/%s.conf", dir ? dir : SS_HOME, name);
+    snprintf(path, sizeof(path), "%s/%s.conf", dir ? dir : "/home/meego/genesis_space", name);
     f = fopen(path, "r");
     if (!f) return;
     while (fgets(line, sizeof(line), f)) {
@@ -276,7 +286,7 @@ static void file_drive(const char *path, ss_in_t *in)
     fclose(f);
 }
 
-/* the signals file: music= (0..1). Unknown keys ignored. */
+/* /tmp/ss_signals: music= (0..1). Unknown keys ignored. */
 static void file_signals(const char *path, ss_in_t *in)
 {
     struct stat st;
@@ -308,18 +318,71 @@ static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 static int on_xerr(Display *d, XErrorEvent *e) { (void)d; (void)e; return 0; }
 
+static void touch_file(const char *p)
+{
+    FILE *f = fopen(p, "a");
+    if (f) fclose(f);
+}
+
+/* Value of "key=" in the CarPlay frontend's state file, or -1. */
+static int state_flag(const char *key)
+{
+    char line[128];
+    size_t kl = strlen(key);
+    int v = -1;
+    FILE *f = fopen(CP_STATE, "r");
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f))
+        if (!strncmp(line, key, kl) && line[kl] == '=') { v = atoi(line + kl + 1); break; }
+    fclose(f);
+    return v;
+}
+
+/* 0 = ours is on top; 1 = reverse camera is up (anywhere in the stack);
+   2 = another viewable window covers a quarter of the panel above ours. */
+static int stack_check(Display *dpy, Window self, int W, int H, char *who, size_t wl)
+{
+    Window rr, pr, *kids = NULL;
+    unsigned n = 0, i;
+    int above = 0, res = 0;
+    who[0] = 0;
+    if (!XQueryTree(dpy, DefaultRootWindow(dpy), &rr, &pr, &kids, &n)) return 0;
+    for (i = 0; i < n && res != 1; i++) {      /* bottom to top */
+        XWindowAttributes ka;
+        char *nm = NULL;
+        long ix, iy;
+        if (kids[i] == self) { above = 1; continue; }
+        if (!XGetWindowAttributes(dpy, kids[i], &ka) || ka.map_state != IsViewable) continue;
+        if (XFetchName(dpy, kids[i], &nm) && nm) {
+            if (strstr(nm, "AppCamera")) { res = 1; snprintf(who, wl, "%s", nm); }
+            else if (above && res == 0) snprintf(who, wl, "%s", nm);
+            XFree(nm);
+        }
+        if (res == 1 || !above || res == 2) continue;
+        ix = (long)(ka.x + ka.width < W ? ka.x + ka.width : W) - (ka.x > 0 ? ka.x : 0);
+        iy = (long)(ka.y + ka.height < H ? ka.y + ka.height : H) - (ka.y > 0 ? ka.y : 0);
+        if (ix > 0 && iy > 0 && ix * iy * 4 >= (long)W * H) {
+            res = 2;
+            if (!who[0]) snprintf(who, wl, "0x%lx", (unsigned long)kids[i]);
+        } else {
+            who[0] = 0;
+        }
+    }
+    if (kids) XFree(kids);
+    return res;
+}
+
 /* ----------------------------------------------------------------- run --- */
 
 int ss_run(const ss_scene_t *scene, int argc, char **argv)
 {
-    int W = 1280, H = 720, i, demo = 0, carplay = 0, calm = 0, bring_back = 0, by_camera = 0, jank = 0;
-    int by_key = HK_NONE, pressed = 0, held = 0, factory, in_app = getenv("SS_APP") && !strcmp(getenv("SS_APP"), "1");
+    int W = 1280, H = 720, i, demo = 0, carplay = 0, calm = 0, cp_was_visible = 0, by_camera = 0, jank = 0;
+    int by_key = HK_NONE, pressed = 0, held = 0, in_app = getenv("SS_APP") && !strcmp(getenv("SS_APP"), "1");
     double max_seconds = 0.0, t0, tprev, next_input = 0.0, next_log, next_watch, next_state;
     double next_keys = 0.0, next_conf = 0.0, press_t = 0.0, base_motion, base_bright;
-    hk_watch keys;
     ss_conf_t conf;
     double frames_log = 0, worst = 0.0;
-    const char *input = SS_TMP "/ss_space_input", *signals = SS_TMP "/ss_signals", *why = "stopped", *shot = NULL;
+    const char *input = "/tmp/ss_space_input", *signals = "/tmp/ss_signals", *why = "stopped", *shot = NULL;
     char who[64] = "";
     Display *dpy;
     Window win;
@@ -366,7 +429,7 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
     signal(SIGTERM, on_sig);
 
     if (state_flag("camera") == 1) { printf("%s: reverse camera active, not starting\n", g_name); return 6; }
-    if (carplay) bring_back = (state_flag("hidden") == 0);
+    if (carplay) cp_was_visible = (state_flag("hidden") == 0);
 
     dpy = XOpenDisplay(NULL);
     if (!dpy) { printf("%s: no X display\n", g_name); return 3; }
@@ -378,6 +441,7 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
     }
     {
         XSetWindowAttributes swa;
+        odh_guard guard;
         memset(&swa, 0, sizeof(swa));
         swa.override_redirect = True;
         swa.background_pixel = BlackPixel(dpy, DefaultScreen(dpy));
@@ -386,31 +450,24 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
                             CopyFromParent, InputOutput, CopyFromParent,
                             CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
         XStoreName(dpy, win, scene->name);
-        odh_guard guard;
         XMapRaised(dpy, win);
         XSync(dpy, False);
-        odh_guard_init(&guard, dpy, win);
+        odh_guard_init(&guard, dpy, win);     /* the push that ends us must not reach the factory too */
     }
-    if (carplay) touch_file(CP_HIDE);
+    if (carplay) touch_file("/tmp/genesis_carplay_hide");
 
     ed = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (ed == EGL_NO_DISPLAY || !eglInitialize(ed, NULL, NULL)) {
-        printf("%s: EGL init failed\n", g_name);
-        return ss_fail(bring_back, 4);
-    }
+    if (ed == EGL_NO_DISPLAY || !eglInitialize(ed, NULL, NULL)) { printf("%s: EGL init failed\n", g_name); return 4; }
     {
         EGLint want[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                           EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE };
         EGLint cattr[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-        if (!eglChooseConfig(ed, want, &cfg, 1, &n) || n < 1) {
-            printf("%s: no config\n", g_name);
-            return ss_fail(bring_back, 4);
-        }
+        if (!eglChooseConfig(ed, want, &cfg, 1, &n) || n < 1) { printf("%s: no config\n", g_name); return 4; }
         es = eglCreateWindowSurface(ed, cfg, (EGLNativeWindowType)win, NULL);
         ctx = eglCreateContext(ed, cfg, EGL_NO_CONTEXT, cattr);
         if (es == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT || !eglMakeCurrent(ed, es, es, ctx)) {
             printf("%s: EGL surface/context failed\n", g_name);
-            return ss_fail(bring_back, 4);
+            return 4;
         }
         eglSwapInterval(ed, 1);
     }
@@ -424,11 +481,11 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
         g_stop = 1;
     } else {
         printf("%s: running %dx%d demo=%d calm=%d carplay=%d was_visible=%d (touch or key to exit)\n",
-               g_name, W, H, demo, calm, carplay, bring_back);
+               g_name, W, H, demo, calm, carplay, cp_was_visible);
         for (i = 0; i < g_nopts; i++) printf("%s: opt %s\n", g_name, g_opts[i]);
     }
 
-    hk_open(&keys, stdout);
+    ss_keys_open();
     t0 = tprev = now_s();
     next_log = t0 + 10.0;
     next_watch = t0 + 0.1;
@@ -444,7 +501,7 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
             XEvent ev;
             XNextEvent(dpy, &ev);
             if (ev.type == KeyPress) { g_stop = 1; why = "touch"; }
-            /* a tap ends it on release; with SS_APP=1 a hold asks for settings */
+            /* a tap ends it on release; a hold asks the app for settings */
             else if (ev.type == ButtonPress) { pressed = 1; press_t = now; }
             else if (ev.type == ButtonRelease && pressed) { g_stop = 1; why = "touch"; }
         }
@@ -454,7 +511,7 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
         }
         if (max_seconds > 0.0 && t >= max_seconds) { g_stop = 1; why = "time"; }
         if (now >= next_keys) {
-            int kc = -1, cls = hk_poll(&keys, &kc);
+            int kc = -1, cls = ss_keys_poll(&kc);
             next_keys = now + 0.05;
             if (cls != HK_NONE && t > 0.4) {
                 g_stop = 1; by_key = cls; why = hk_name(cls);
@@ -495,7 +552,7 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
         glClear(GL_COLOR_BUFFER_BIT);
         scene->step(dt, &in);
         scene->draw(fmod(t, 3600.0), &in);
-        /* --shot: the last frame before --seconds, as a PPM */
+        /* offline previews: the last frame before --seconds, as a PPM */
         if (shot && max_seconds > 0.0 && t + 0.06 >= max_seconds) {
             static unsigned char px[4 * 1280 * 720];
             FILE *f = (W * H <= 1280 * 720) ? fopen(shot, "wb") : NULL;
@@ -521,9 +578,6 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
         }
     }
 
-    /* HOME, a factory button, the camera or another window raised over us: the factory has
-       the screen now, and neither CarPlay nor a launcher may come back over it. */
-    factory = by_key >= HK_NAV || by_camera || !strcmp(why, "covered");
     eglMakeCurrent(ed, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(ed, ctx);
     eglDestroySurface(ed, es);
@@ -531,16 +585,17 @@ int ss_run(const ss_scene_t *scene, int argc, char **argv)
     XDestroyWindow(dpy, win);
     XSync(dpy, False);
     XCloseDisplay(dpy);
-    hk_close(&keys);
-    /* Never ask CarPlay back over the camera, over what a button opened, over a screen
-       that covered us, or if it was not showing before. */
-    if (bring_back && !factory) touch_file(CP_SHOW);
+    ss_keys_close();
+    /* Never ask CarPlay back over the camera, over what a button opened, or if
+       it was not showing before. */
+    if (carplay && cp_was_visible && !by_camera && by_key < HK_NAV) touch_file("/tmp/genesis_carplay_show");
     printf("%s: exit (%s%s%s)\n", g_name, why, who[0] && !strcmp(why, "covered") ? " by " : "",
            !strcmp(why, "covered") ? who : "");
     if (!strcmp(why, "init failed")) return 5;
-    if (factory && ss_launched()) {
-        printf("%s: leaving to the factory (exit %d)\n", g_name, RC_FACTORY);
-        return RC_FACTORY;
+    /* the factory has the screen: tell the app or dashboard not to come back */
+    if ((getenv("AO_DRIVE") || in_app) && (by_key >= HK_NAV || by_camera || !strcmp(why, "covered"))) {
+        printf("%s: leaving to the factory (exit %d)\n", g_name, AD_RC_FACTORY);
+        return AD_RC_FACTORY;
     }
     if (held) { printf("%s: settings requested (exit %d)\n", g_name, RC_SETTINGS); return RC_SETTINGS; }
     return 0;

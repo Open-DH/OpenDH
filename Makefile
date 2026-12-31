@@ -31,14 +31,15 @@ HDRS := $(wildcard carplay/src/*.h carplay/adapter/*.h)
 
 SAVERS      := $(addprefix $(BUILD)/,ss_space ss_river ss_aurora ss_topo)
 SS          := screensavers
-SS_SHARED   := installer/applet/shared
-SS_GUARD    := $(SS_SHARED)/odh_guard.c
+SS_SHARED   := kit
+SS_KIT      := $(SS_SHARED)/odh_guard.c $(SS_SHARED)/odh_input.c
+SS_KIT_HDRS := $(wildcard $(SS_SHARED)/*.h) $(SS)/src/ss_keys.h
 SS_CFLAGS   ?= -std=c99 -D_XOPEN_SOURCE=700 -O2 -march=atom -Wall -Wextra -fno-stack-protector
 SS_LDLIBS   ?= -lX11 -lEGL -lGLESv2 -lrt -lm
 SS_PROFILES := river aurora topo space
 
 .PHONY: all carplay screensavers cluster-shim help doctor host-test installer-test installer-applet installer-applet-test emulator-test emulator-test-screensavers docs-check check-abi clean
-all: carplay screensavers
+all: carplay screensavers apps
 carplay: $(APP)
 screensavers: $(SAVERS)
 
@@ -48,7 +49,9 @@ help:
 	@echo "make installer-applet-test          installer applet core tests (host compiler)"
 	@echo "make doctor     [OPENDH_DEVKIT=DIR] what is missing for each step"
 	@echo "make            OPENDH_DEVKIT=DIR   build everything for the head unit into $(BUILD)/"
-	@echo "make carplay | screensavers         build one of the two"
+	@echo "make carplay | screensavers | apps  build one group"
+	@echo "make catalog KEY= PROFILE= UNIT_ROOT= OUT=  sign what was built into one catalog"
+	@echo "make manager | projection | dashboard | hello   build one app"
 	@echo "make installer-applet OPENDH_DEVKIT=DIR  build the installer applet into $(BUILD)/installer"
 	@echo "make cluster-shim                   the AppNavi library of cluster/, not part of the default build"
 	@echo "make check-abi  OPENDH_DEVKIT=DIR   build, then check it against the head unit's ABI"
@@ -59,14 +62,11 @@ help:
 doctor:
 	@OPENDH_CC='$(OPENDH_CC)' OPENDH_DEVKIT='$(OPENDH_DEVKIT)' $(PYTHON) tools/doctor.py
 
-host-test: installer-test installer-applet-test
+host-test: installer-test installer-applet-test apps-test
 	$(PYTHON) carplay/tests/run.py
 
 installer-test:
 	$(PYTHON) installer/tests/run_all.py
-
-installer-applet: | $(BUILD)/toolchain.ok
-	$(MAKE) -C installer/applet OUT='$(abspath $(BUILD))' OPENDH_CC='$(OPENDH_CC)'
 
 installer-applet-test:
 	$(MAKE) -C installer/applet test OUT='$(BUILD)/installer-applet-test'
@@ -97,11 +97,11 @@ $(BUILD)/ss/terrain.h: $(SS)/tools/make_terrain.c
 
 $(BUILD)/ss_topo: $(BUILD)/ss/terrain.h
 
-$(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS)/src/ss_rules.h $(SS_GUARD) $(SS_SHARED)/odh_guard.h Makefile | $(BUILD)/toolchain.ok
-	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) $(SS_GUARD) -o $@ $< $(SS_LDLIBS)
+$(BUILD)/ss_space: $(SS)/src/ss_space.c $(SS_KIT) $(SS_KIT_HDRS) Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) -o $@ $< $(SS_KIT) $(SS_LDLIBS)
 
-$(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS)/src/ss_rules.h $(SS_GUARD) $(SS_SHARED)/odh_guard.h $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
-	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) $(SS_GUARD) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_LDLIBS)
+$(BUILD)/ss_%: $(SS)/src/ss_%.c $(SS)/src/sshost.c $(SS)/src/sshost.h $(SS_KIT) $(SS_KIT_HDRS) $(BUILD)/ss/glsl.h Makefile | $(BUILD)/toolchain.ok
+	$(OPENDH_CC) $(SS_CFLAGS) -I$(SS_SHARED) -I$(BUILD)/ss -o $@ $< $(SS)/src/sshost.c $(SS_KIT) $(SS_LDLIBS)
 
 # The AppNavi library, for the preload hook and as the stand-in for AppNavi's map engine library
 # (cluster/README.md). Built only on request; nothing here installs it.
@@ -127,9 +127,9 @@ $(BUILD)/cluster/$(ENGINE): cluster/shim/cnshim.c | $(BUILD)/toolchain.ok
 docs-check:
 	$(PYTHON) tools/check_docs.py
 
-check-abi: $(APP) $(SAVERS) installer-applet
+check-abi: $(APP) $(SAVERS) apps
 	@test -n '$(GENESISCTL)' || { echo "check-abi needs OPENDH_DEVKIT=DIR"; exit 2; }
-	'$(GENESISCTL)' sdk check $(APP) $(SAVERS) $(BUILD)/installer
+	'$(GENESISCTL)' sdk check $(APP) $(SAVERS) $(APPS_OUT)
 
 # Needs the DevKit's emulator, prepared once with your own firmware files.
 emulator-test: $(APP)
@@ -147,3 +147,5 @@ emulator-test-screensavers: $(APP) $(SAVERS)
 
 clean:
 	rm -rf $(BUILD)
+
+include apps.mk

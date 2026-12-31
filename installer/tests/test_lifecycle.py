@@ -148,6 +148,34 @@ class TestHealth(Case):
         self.fails(2, "overlay is mounted", "boot")
         self.fails(2, "overlay is mounted", "recover")
 
+    def test_manual_startup_holds_back_autostart_hooks_only(self):
+        from gdh import cli
+        ran = "/home/meego/ran"
+
+        def hooks(comp):
+            comp["hooks"] = [{"kind": k, "src": "payload/%s.sh" % k,
+                              "dst": "/home/meego/opendh/%s.sh" % k} for k in ("boot", "autostart")]
+        spec = make_spec(self.tmp, version="0.1.0", files=FILES, content_tag="s", overlay=False)
+        for k in ("boot", "autostart"):
+            wfile(spec + "/payload/%s.sh" % k,
+                  ("#!/bin/sh\necho %s >>%s%s\n" % (k, self.root, ran)).encode("ascii"))
+        doc = loads(read(spec + "/bundle.in.json"))
+        hooks(doc["components"][0])
+        wfile(spec + "/bundle.in.json", dumps(doc))
+        self.ok("install", build(self.tmp, spec), "--yes")
+        pref = self.root + cli.STARTUP_PREF
+        os.makedirs(os.path.dirname(pref))
+        for text, started, mode in ((None, True, "standard"), (b"mode manual\n", False, "manual"),
+                                    (b"mode standard\n", True, "standard"),
+                                    (b"mode sd-card\n", True, "standard")):
+            if text is not None:
+                wfile(pref, text)
+            out = self.ok("boot", "--start-hooks")
+            self.assertIn("started hook /home/meego/opendh/boot.sh", out)
+            self.assertEqual("started hook /home/meego/opendh/autostart.sh" in out, started, out)
+            self.assertEqual(read(self.root + cli.STARTUP_APPLIED).split(b"\n")[0],
+                             ("mode %s" % mode).encode("ascii"))
+
     def test_untouched_unit_stays_untouched(self):
         before = tree(self.root, skip=())
         for cmd in ("boot", "health", "confirm"):

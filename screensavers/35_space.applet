@@ -1,0 +1,18 @@
+# Apps manifest — Screensavers, curated consumer build (headunit_screensaver/src/ss_app.c).
+#
+# Curated consumer Screensavers: one card for the three scenes Space, River and
+# Aurora; the fourth scene is not built at compile time. ss_app shows
+# a picker; a tap plays one, a tap on the screensaver comes back to the picker, a
+# long press opens that screensaver's settings. HOME or a factory button exits
+# 20, so the dashboard does not come back over the factory screen. The file keeps
+# its old name (35_space.applet) so an install replaces the Space card in place.
+
+id=screensavers
+name=Screensavers
+sub=Space, River, Aurora
+icon=space
+order=35
+exec=/home/meego/genesis_space/ss_app
+args=
+input=touch
+note=Pick a screensaver. Tap it to come back; hold it for its settings.

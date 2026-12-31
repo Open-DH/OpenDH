@@ -24,6 +24,8 @@ def rd(p):
         f.close()
 
 
+from gdh import VERSION
+
 class TestRedaction(RootCase):
     def test_redact_patterns(self):
         r = cli.redact
@@ -244,7 +246,7 @@ class TestHostTools(RootCase):
             return
         p = subprocess.Popen([sys.executable, os.path.join(INSTALLER, "bin", "gdh"), "--version"],
                              stdout=subprocess.PIPE)
-        self.assertIn(b"gdh 0.2.1", p.communicate()[0])
+        self.assertIn(("gdh " + VERSION).encode(), p.communicate()[0])
         first = open(os.path.join(INSTALLER, "bin", "gdh")).readline()
         self.assertEqual(first.strip(), "#!/usr/bin/env python")
         self.assertTrue(os.access(os.path.join(INSTALLER, "bin", "gdh"), os.X_OK))

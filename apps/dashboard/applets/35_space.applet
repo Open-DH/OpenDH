@@ -1,0 +1,17 @@
+# Apps manifest — Screensavers (headunit_screensaver/src/ss_app.c).
+#
+# One card for every screensaver. ss_app shows a picker (Space, River, Aurora,
+# Topo); a tap plays one, a tap on the screensaver comes back to the picker, a
+# long press opens that screensaver's settings. HOME or a factory button exits
+# 20, so the dashboard does not come back over the factory screen. The file keeps
+# its old name (35_space.applet) so an install replaces the Space card in place.
+
+id=screensavers
+name=Screensavers
+sub=Space, River, Aurora, Topo
+icon=space
+order=35
+exec=/home/meego/genesis_space/ss_app
+args=
+input=touch
+note=Pick a screensaver. Tap it to come back; hold it for its settings.

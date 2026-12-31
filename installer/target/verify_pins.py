@@ -285,6 +285,43 @@ def _pins(pub, data, signature):
     return pins
 
 
+NATIVE_DIR = "meego/opendh/apps/home_native/"
+_NATIVE_NAME = re.compile(r"^(art/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\Z")
+
+
+def _native(trust, home, state):
+    """The signed HOME wheel component: check its list and every file it names, and
+    put root-owned copies of exactly those bytes in `state`."""
+    data = _read_regular(NATIVE_DIR + "home.manifest", 65536, home)
+    sigdoc = json.loads(_read_regular(NATIVE_DIR + "home.manifest.sig", 1024, home).decode("utf-8"))
+    pub = unhexlify(_read_regular(trust, 256).decode("ascii").strip())
+    if home == "/rw_data/home" and key_id(pub) == FIXTURE_KEY_ID:
+        raise ValueError("public test key is restricted to fake roots")
+    if (sigdoc.get("alg") != "ed25519" or not _HEX128.match(str(sigdoc.get("sig", "")))
+            or sigdoc.get("key_id") != key_id(pub)
+            or not verify(pub, data, unhexlify(sigdoc["sig"]))):
+        raise ValueError("signature verification")
+    doc = json.loads(data.decode("utf-8"))
+    files, screens = doc.get("files"), doc.get("screens")
+    if (doc.get("schema") != "opendh-home-native/1" or not isinstance(files, dict)
+            or not 1 <= len(files) <= 128 or not isinstance(screens, list) or not 1 <= len(screens) <= 8
+            or not all(_HEX64.match(str(h)) for h in screens + [doc.get("home_sha256")])):
+        raise ValueError("manifest format")
+    for name in sorted(files):
+        if not _NATIVE_NAME.match(name):
+            raise ValueError("file name")
+        content = _read_regular(NATIVE_DIR + name, 2 * 1024 * 1024, home)
+        if hashlib.sha256(content).hexdigest() != files[name]:
+            raise ValueError("file hash mismatch")
+        target = os.path.join(state, str(name))
+        if not os.path.isdir(os.path.dirname(target)):
+            os.mkdir(os.path.dirname(target), 0o755)
+        _publish(target, content, 0o755 if name.endswith((".sh", ".wrapper")) else 0o644)
+    # What the guard compares: the factory program, the Home screens, and this release.
+    return (["release " + hashlib.sha256(data).hexdigest(), "home " + doc["home_sha256"]]
+            + ["screen " + h for h in screens])
+
+
 class _Deadline(Exception):
     pass
 
@@ -321,6 +358,9 @@ def main(argv):
             if not re.match(r"[1-9][0-9]{0,3}\Z", argv[2]):
                 return 1
             _publish(os.path.join(argv[1], "boot_pending"), (argv[2] + "\n").encode("ascii"))
+            return 0
+        if len(argv) == 4 and argv[0] == "--native":
+            sys.stdout.write("\n".join(_native(argv[1], argv[2], argv[3])) + "\n")
             return 0
         stage = len(argv) == 5 and argv[0] == "--stage"
         if stage:

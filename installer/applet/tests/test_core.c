@@ -10,6 +10,7 @@
 #endif
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -78,45 +79,59 @@ static void test_argv(void)
 {
     const char *gdh = "/home/meego/opendh/gdh/bin/gdh";
     const char *bundle = "/media/front_usb/ODH/hello-0.1.0.gdhb";
-    const char *argv[8];
+    const char *argv[11];
+    const char *sha = "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd";
 
     CHECK(installer_argv_scan(gdh, argv, 8) == 2, "scan argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "scan-media") && !argv[2], "scan argv");
     CHECK(!argv_has_forbidden(argv), "scan forbidden flag");
 
-    CHECK(installer_argv_check(gdh, bundle, argv, 8) == 3, "check argc");
+    CHECK(installer_argv_check(gdh, bundle, argv, 8) == 4, "check argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "check") && !strcmp(argv[2], bundle) &&
-          !argv[3], "check argv");
+          !strcmp(argv[3], "--keep-selection") && !argv[4], "check argv");
     CHECK(!argv_has_forbidden(argv), "check forbidden flag");
 
-    CHECK(installer_argv_update(gdh, bundle, argv, 8) == 5, "update argc");
+    CHECK(installer_argv_update(gdh, bundle, sha, sha, argv, 11) == 10, "update argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "update") &&
           !strcmp(argv[2], "--bundle") && !strcmp(argv[3], bundle) &&
-          !strcmp(argv[4], "--yes") && !argv[5], "update argv");
+          !strcmp(argv[4], "--yes") && !strcmp(argv[5], "--keep-selection") &&
+          !strcmp(argv[6], "--expected-sha256") && !strcmp(argv[7], sha) &&
+          !strcmp(argv[8], "--expected-selection") && !strcmp(argv[9], sha) && !argv[10],
+          "update argv");
     CHECK(!argv_has_forbidden(argv), "update forbidden flag");
 
     CHECK(installer_argv_scan("/media/front_usb/gdh", argv, 8) == -1, "media gdh argv");
     CHECK(installer_argv_check(gdh, "relative.gdhb", argv, 8) == -1, "relative bundle");
     CHECK(installer_argv_check(gdh, "--allow-unproven", argv, 8) == -1, "option bundle");
-    CHECK(installer_argv_update(gdh, "/media/x\001y", argv, 8) == -1, "control bundle");
-    CHECK(installer_argv_update(gdh, bundle, argv, 4) == -1, "small argv buffer");
+    CHECK(installer_argv_update(gdh, "/media/x\001y", sha, sha, argv, 11) == -1, "control bundle");
+    CHECK(installer_argv_update(gdh, bundle, sha, sha, argv, 10) == -1, "small argv buffer");
 
-    CHECK(installer_argv_rollback(gdh, argv, 8) == 4, "rollback argc");
+    CHECK(installer_argv_update(gdh, bundle, "bad", sha, argv, 11) == -1, "invalid digest");
+    CHECK(installer_argv_rollback(gdh, sha, argv, 8) == 6, "rollback argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "rollback") &&
-          !strcmp(argv[2], "--yes") && !strcmp(argv[3], "--at-restart") && !argv[4],
+          !strcmp(argv[2], "--yes") && !strcmp(argv[3], "--at-restart") &&
+          !strcmp(argv[4], "--expected-installed") && !strcmp(argv[5], sha) && !argv[6],
           "rollback argv");
+    CHECK(installer_argv_rollback(gdh, "", argv, 8) == -1, "rollback without a reviewed set");
     CHECK(!argv_has_forbidden(argv), "rollback forbidden flag");
-    CHECK(installer_argv_rollback("/mnt/sd/gdh", argv, 8) == -1, "media gdh rollback");
-    CHECK(installer_argv_rollback(gdh, argv, 4) == -1, "small argv buffer rollback");
+    CHECK(installer_argv_rollback("/mnt/sd/gdh", sha, argv, 8) == -1, "media gdh rollback");
+    CHECK(installer_argv_rollback(gdh, sha, argv, 6) == -1, "small argv buffer rollback");
 
-    CHECK(installer_argv_uninstall(gdh, argv, 8) == 5, "uninstall argc");
+    CHECK(installer_argv_uninstall(gdh, sha, argv, 8) == 7, "uninstall argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "uninstall") &&
           !strcmp(argv[2], "--all") && !strcmp(argv[3], "--yes") &&
-          !strcmp(argv[4], "--at-restart") && !argv[5],
+          !strcmp(argv[4], "--at-restart") && !strcmp(argv[5], "--expected-installed") &&
+          !strcmp(argv[6], sha) && !argv[7],
           "uninstall argv");
+    CHECK(installer_argv_uninstall(gdh, "short", argv, 8) == -1, "remove without a reviewed set");
+    CHECK(installer_argv_preview(gdh, "remove", argv, 8) == 4 && !strcmp(argv[2], "uninstall") &&
+          !strcmp(argv[3], "--all") && !argv[4], "preview remove");
+    CHECK(!argv_has_forbidden(argv), "preview forbidden flag");
+    CHECK(installer_argv_preview(gdh, "rollback", argv, 8) == 3, "preview rollback");
+    CHECK(installer_argv_preview(gdh, "--all", argv, 8) == -1, "preview of anything else");
     CHECK(!argv_has_forbidden(argv), "uninstall forbidden flag");
-    CHECK(installer_argv_uninstall("/media/front_usb/gdh", argv, 8) == -1, "media gdh uninstall");
-    CHECK(installer_argv_uninstall(gdh, argv, 5) == -1, "small argv buffer uninstall");
+    CHECK(installer_argv_uninstall("/media/front_usb/gdh", sha, argv, 8) == -1, "media gdh uninstall");
+    CHECK(installer_argv_uninstall(gdh, sha, argv, 7) == -1, "small argv buffer uninstall");
 
     CHECK(installer_argv_recover(gdh, argv, 8) == 3, "recover argc");
     CHECK(!strcmp(argv[0], gdh) && !strcmp(argv[1], "recover") &&
@@ -202,6 +217,41 @@ static void test_scan(void)
     CHECK(n == 0 && total == 0, "empty scan");
 }
 
+static void test_retained(void)
+{
+    static char out[8192], lines[INSTALLER_RETAIN_LINES][INSTALLER_LINE_MAX];
+    installer_retained r;
+    size_t used = 0;
+    int i, n, named = 0;
+    installer_parse_retained(
+        "final\tkeep\ta\t1\tAndroid Auto\tinstalled by you\n"
+        "final\tremove\tb\t1\tCarPlay\t\n"
+        "final\tkeep\tc\t1\tHello\tinstalled by you\n"
+        "final\tkeep\td\t1\tProjection support\tshared dependency; required by Android Auto\n"
+        "installed-sha256 abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd\n", &r);
+    CHECK(r.count == 4 && !r.dropped && strlen(r.installed) == 64, "retained parse %d", r.count);
+    n = installer_retained_lines(&r, 120, lines, INSTALLER_RETAIN_LINES);
+    CHECK(n == 3, "retained lines %d", n);
+    CHECK(!strcmp(lines[0], "Removes: CarPlay"), "removed first: %s", lines[0]);
+    CHECK(!strcmp(lines[1], "Stays (installed by you): Android Auto, Hello"), "grouped: %s", lines[1]);
+    CHECK(strstr(lines[2], "Projection support") && strstr(lines[2], "shared dependency"),
+          "shared: %s", lines[2]);
+    for (i = 0; i < 47; i++)
+        used += (size_t)snprintf(out + used, sizeof(out) - used,
+                                 "final\tkeep\tx%d\t1\tLong name of app %02d\tinstalled by you\n", i, i);
+    installer_parse_retained(out, &r);
+    n = installer_retained_lines(&r, 60, lines, INSTALLER_RETAIN_LINES);
+    CHECK(r.count == 47 && n > 12, "long list %d lines", n);
+    for (i = 0; i < n; i++) {
+        const char *p = lines[i];
+        while ((p = strstr(p, "Long")) != NULL) { named++; p++; }
+    }
+    CHECK(named == 47, "every component named (%d)", named);
+    CHECK(installer_retained_lines(&r, 60, lines, 4) == -1, "a truncated list is not shown");
+    installer_parse_retained("final\tteleport\ta\t1\tA\tx\n", &r);
+    CHECK(installer_retained_lines(&r, 60, lines, 8) == -1, "unknown action is not dropped");
+}
+
 static void test_check_ok(void)
 {
     const char *out =
@@ -213,10 +263,14 @@ static void test_check_ok(void)
         "  write    file     /home/meego/opendh/apps/hello/hello\n"
         "  enable hook (last) /home/meego/myip.sh\n"
         "backups: factory snapshot (first install) + rollback slot 1\n"
+        "selection-sha256 abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd\n"
+        "archive-sha256 abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd\n"
+        "final\tinstall\thello\t0.1.0\tHello\tchosen now\n"
+        "installed-sha256 abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd\n"
         "check OK: no writes were made\n";
     installer_check c;
     installer_parse_check(out, 0, 0, &c);
-    CHECK(c.ok == 1, "check ok");
+    CHECK(c.ok == 1 && !strcmp(c.archive_sha256, "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"), "checked digest");
     CHECK(c.have_bundle == 1, "have bundle");
     CHECK(!strcmp(c.bundle.id, "hello"), "bundle id: %s", c.bundle.id);
     CHECK(!strcmp(c.bundle.version, "0.1.0"), "bundle version: %s", c.bundle.version);
@@ -265,6 +319,9 @@ static void test_check_errors(void)
     CHECK(c.ok == 0, "signal not ok");
     CHECK(strstr(c.error, "signal 9") != NULL, "signal error: %s", c.error);
 
+    installer_parse_check("bundle x 1.0 (2000-01-01T00:00:00Z), signed by key abcdef0123456789\n"
+                          "check OK: no writes were made\n", 0, 0, &c);
+    CHECK(!c.ok && strstr(c.error, "identity"), "missing digest refused");
     installer_parse_check("", 0, 0, &c);
     CHECK(c.ok == 0 && strstr(c.error, "Unexpected") != NULL, "empty output: %s", c.error);
 
@@ -415,6 +472,13 @@ static void test_status(void)
         "}\n";
     CHECK(installer_parse_status(installed, &st) == 1, "installed JSON parsed");
     CHECK(st.valid == 1, "valid");
+    {
+        installer_status other;
+        CHECK(installer_parse_status("{\"writer_pid\":4321,\"phase\":\"installed\",\"done\":false}", &other),
+              "writer progress");
+        CHECK(other.writer_pid == 4321 && installer_status_result(&other) == INSTALLER_RESULT_NONE,
+              "a phase without a successful terminal result cannot verify the writer");
+    }
     CHECK(!strcmp(st.phase, "installed"), "phase");
     CHECK(!strcmp(st.title, "Update installed"), "title");
     CHECK(!strcmp(st.message, "The update is installed."), "message");
@@ -560,12 +624,74 @@ static void test_phases(void)
     CHECK(!strcmp(installer_phase_label("unknown-phase"), "Working..."), "unknown label");
 }
 
+/* A base installation older than the applet: the repair tool still works. */
+static void test_legacy_engine(void)
+{
+    const char *argv[12], *digest =
+        "0000000000000000000000000000000000000000000000000000000000000000";
+    char dir[] = "/tmp/odh-legacyXXXXXX", path[256], gdh[256];
+    static installer_retained r;
+    FILE *f;
+    CHECK(mkdtemp(dir) != NULL, "temp dir");
+    snprintf(path, sizeof(path), "%s/gdh", dir);
+    CHECK(mkdir(path, 0700) == 0, "package dir");
+    snprintf(path, sizeof(path), "%s/gdh/__init__.py", dir);
+    snprintf(gdh, sizeof(gdh), "%s/bin/gdh", dir);
+    f = fopen(path, "w");
+    fputs("VERSION = \"0.3.6\"\n", f);
+    fclose(f);
+    CHECK(installer_engine_legacy(gdh) == 1, "0.3.6 is legacy");
+    f = fopen(path, "w");
+    fputs("VERSION = \"0.3.7\"\n", f);
+    fclose(f);
+    CHECK(installer_engine_legacy(gdh) == 0, "0.3.7 is not");
+    installer_set_legacy(1);
+    CHECK(installer_argv_rollback(gdh, digest, argv, 8) == 4, "legacy rollback");
+    CHECK(installer_argv_uninstall(gdh, digest, argv, 8) == 5 && !argv[5], "legacy uninstall");
+    installer_set_legacy(0);
+    CHECK(installer_argv_rollback(gdh, digest, argv, 8) == 6, "current rollback");
+    installer_legacy_retained(&r);
+    CHECK(r.count == 1 && r.installed[0], "legacy list");
+    {
+        static char note[INSTALLER_RETAIN_LINES][INSTALLER_LINE_MAX];
+        int got = installer_retained_lines(&r, 88, note, INSTALLER_RETAIN_LINES);
+        CHECK(got > 0 && !strstr(note[0], "Stays:") && strstr(note[0], "cannot list"),
+              "a legacy list claims nothing stays");
+    }
+    remove(path);
+    snprintf(path, sizeof(path), "%s/gdh", dir);
+    rmdir(path);
+    rmdir(dir);
+}
+
+static void test_resume_request(void)
+{
+    char dir[] = "/tmp/resumeXXXXXX", path[256], other[256];
+    struct stat st;
+    CHECK(mkdtemp(dir) != NULL, "resume request");
+    snprintf(path, sizeof(path), "%s/resume_request", dir);
+    snprintf(other, sizeof(other), "%s/other", dir);
+    CHECK(installer_request_resume(path) == 0, "resume request");
+    CHECK(lstat(path, &st) == 0 && S_ISREG(st.st_mode), "resume request");
+    CHECK(installer_request_resume(path) == 0, "resume request");          /* asking twice is fine */
+    CHECK(unlink(path) == 0 && symlink(other, path) == 0, "resume request");
+    CHECK(installer_request_resume(path) == 0, "resume request");          /* a link is replaced */
+    CHECK(lstat(path, &st) == 0 && S_ISREG(st.st_mode) && lstat(other, &st) != 0, "resume request");
+    CHECK(installer_request_resume("relative") != 0, "resume request");
+    CHECK(installer_request_resume("/nonexistent/dir/x") != 0, "resume request");
+    unlink(path);
+    rmdir(dir);
+}
+
 int main(void)
 {
+    test_resume_request();
+    test_legacy_engine();
     test_paths();
     test_argv();
     test_envp();
     test_scan();
+    test_retained();
     test_check_ok();
     test_check_refused();
     test_check_errors();

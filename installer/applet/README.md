@@ -5,7 +5,7 @@ already-provisioned unit. It is an OpenDH App Kit app: an applet host, such as t
 lists it from `/home/meego/opendh/apps/installer/app.manifest`.
 
 **Status: source only, not for use in a car.** It builds with the head-unit toolchain and
-its C core passes its host checks. Before this code was brought here, it ran in a private
+its C core passes its host checks. Before this code was brought here, it ran in an unpublished
 emulator harness with the factory system, including install, update, roll back, repair and
 remove across restarts with the real `gdh`; that harness is not part of this repository and
 the runs were not repeated on this copy. It has **not** been run on a car. Like the rest of
@@ -89,9 +89,9 @@ make installer-applet-test      # checks of the C core; a host compiler is enoug
 ```
 
 The build needs the head unit's X11, Xft, fontconfig, FreeType, EGL and OpenGL ES 2.0 headers and
-libraries. The App Kit files it uses are kept under `shared/`, licensed "Apache-2.0 OR MIT" like
-the DevKit's App Kit. The bundled input helpers track knob press and release, discard
-incomplete presses when focus changes and treat a held push as Back. Use this set together.
+libraries. It draws with `apps/look/` and `apps/manager/src/`, and uses the App Kit in `kit/`,
+licensed "Apache-2.0 OR MIT". Those input helpers track knob press and release, discard
+incomplete presses when focus changes and treat a held push as Back.
 
 ## Limits
 

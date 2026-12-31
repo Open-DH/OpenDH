@@ -15,7 +15,7 @@ the Nth hit of a repeating step).  FaultInjected simulates a crash: no cleanup r
 import os
 import re
 
-from . import VERSION, ed25519, lifecycle, overlay
+from . import compat, VERSION, ed25519, lifecycle, overlay
 from .bundle import deps_exact
 from .errors import FaultInjected, GdhError, Incompatible, Refused, VerifyFailure
 from .sha import sha256_bytes, sha256_stream
@@ -106,7 +106,45 @@ def _entry(abs_, kind, sha, mode, **kw):
     return e
 
 
-def installed_integrity(store, state):
+# The ways to manage and repair an installed unit. They leave together, with
+# `uninstall --all`, or not at all.
+PROTECTED = ("installer", "dashboard", "home-route", "engine")
+
+
+def check_keeps_recovery(store, remove=None, rolling_back=False):
+    """Refuse an owner's removal or rollback that would take a recovery tool away."""
+    state = store.read_state()
+    have = set((state or {}).get("components", {}))
+    if rolling_back:
+        nums = store.slot_numbers()
+        if not nums:
+            return
+        path = STATE_REL + "/state.json"
+        rec = store.read_slot(nums[-1])["paths"].get(path)
+        if not rec:
+            return
+        left = {}
+        if rec["hash"] is not None:
+            with open(os.path.join(store.slot_dir(nums[-1]), pathkey(path)), "rb") as old:
+                left = loads(old.read())["components"]
+        lost = have - set(left)
+        # Undoing the first update that brought the engine: the whole earlier set,
+        # with a Manager that worked without it, comes back. The base engine stays.
+        needed = any(isinstance(r, dict) and r.get("component") == "engine"
+                     for c in left.values() for r in c.get("requires", []))
+        if not needed:
+            lost.discard("engine")
+    else:
+        lost = set(remove or ()) & have
+        if lost == have:
+            return
+    lost = sorted(lost & set(PROTECTED))
+    if lost:
+        raise Refused("this would remove %s, which manages and repairs this unit; only "
+                      "removing OpenDH completely takes it away" % ", ".join(lost), "protected")
+
+
+def installed_integrity(store, state, modes=False):
     """Problems (list of str) between state.json and the tree."""
     probs = []
     for cid in sorted(state["components"]):
@@ -121,6 +159,8 @@ def installed_integrity(store, state):
                 if cur != rec["sha256"]:
                     probs.append("%s: %s is %s, state.json says %s" % (
                         cid, dst, "missing" if cur is None else "modified", rec["sha256"][:12]))
+                elif modes and mode_str(store.h(dst)) != rec["mode"]:
+                    probs.append("%s: %s has the wrong permissions" % (cid, dst))
         for t, o in sorted(c.get("overlays", {}).items()):
             cur = store.file_hash(o["file"])
             if cur != o["result_sha256"]:
@@ -133,8 +173,10 @@ def installed_integrity(store, state):
     return probs
 
 
-def make_plan(store, bundle, probe_res=None, allow_downgrade=False):
-    """Read-only: validates state, expect_old, overlays; returns the plan dict."""
+def make_plan(store, bundle, probe_res=None, allow_downgrade=False, adopt=None):
+    """Read-only: validates state, expect_old, overlays; returns the plan dict.
+
+    `adopt` is the owner-approved list from `gdh compat` (component=digest)."""
     m = bundle.manifest
     state = store.read_state()
     if store.journal() is not None:
@@ -155,6 +197,11 @@ def make_plan(store, bundle, probe_res=None, allow_downgrade=False):
         for target in c.get("overlays", {}):
             overlay_owners[target] = cid
     mb = bundle.sums["bundle.json"]
+    taken = compat.approved(store, m["components"], cur_state, adopt)
+    for comp in m["components"]:
+        found = compat.startup_conflicts(store, comp, [d for d, o in owners.items() if o == comp["id"]])
+        if found:
+            raise Refused("%s: %s" % (comp["id"], "; ".join(found[:3])), "startup-conflict")
     noop = True
     entries, hooks, removals, state_removals, factory, comps = [], [], [], [], {}, []
     downgrades = lifecycle.check_versions(cur_state, m["components"], allow_downgrade)
@@ -167,7 +214,7 @@ def make_plan(store, bundle, probe_res=None, allow_downgrade=False):
             noop = False
         rec = {"version": comp["version"], "bundle_id": m["id"], "bundle_version": m["version"],
                "bundle_sha256": mb, "files": {}, "hooks": {}, "overlays": {}}
-        for key in ("requires", "health", "min_downgrade"):
+        for key in ("requires", "health", "min_downgrade", "conflicts", "display"):
             if comp.get(key):
                 rec[key] = comp[key]
 
@@ -179,6 +226,11 @@ def make_plan(store, bundle, probe_res=None, allow_downgrade=False):
             if owner == cid:
                 return
             have = "absent" if cur is None else cur
+            if cur is not None and not compat.restorable(store, dst):
+                raise Refused("%s belongs to another account or is linked; replacing it could "
+                              "not be undone" % dst)
+            if taken.get(dst) == have:
+                return
             if have not in expect:
                 raise Refused("expect_old mismatch for %s: found %s, accepted %s" % (
                     dst, "absent" if cur is None else cur[:12] + "...",
@@ -322,6 +374,87 @@ def describe_plan(plan):
         " (first install)" if plan["first"] else " (append-only)",
         plan["state"].get("slot_counter", 0) + 1))
     return out
+
+
+# ------------------------------------------------------------------- restore
+
+def make_restore_plan(store, bundle):
+    """Read-only. Damaged or missing files of installed components, restorable
+    only from a package holding exactly what was recorded at install."""
+    if store.journal() is not None:
+        raise Refused("an interrupted transaction is present; run `gdh recover` first", "interrupted")
+    state = store.read_state() or store.empty_state()
+    entries, hooks = [], []
+    for comp in bundle.manifest["components"]:
+        cid = comp["id"]
+        rec = state["components"].get(cid)
+        if not rec:
+            raise Refused("component %s is not installed" % cid)
+        offered = {}
+        for fl in comp["files"]:
+            offered[fl["dst"]] = (fl["sha256"], fl["mode"], fl["src"], "file")
+        for hk in comp["hooks"]:
+            offered[hk["dst"]] = (hk["sha256"], hk.get("mode", "0755"), hk["src"], "hook")
+        recorded = {}
+        for sect in ("files", "hooks"):
+            for dst, r in rec.get(sect, {}).items():
+                recorded[dst] = (r["sha256"], r["mode"])
+        results = dict((o["target"], o["result_sha256"]) for o in comp["overlays"])
+        if (rec["version"] != comp["version"]
+                or recorded != dict((d, v[:2]) for d, v in offered.items())
+                or results != dict((t, o["result_sha256"]) for t, o in rec.get("overlays", {}).items())):
+            raise Refused("this package is not the source of the installed %s %s; "
+                          "nothing was changed" % (cid, rec["version"]))
+        # Generated overlay and activation files are not restored here.
+        only = {"components": {cid: dict(rec, files={}, hooks={})}}
+        other = installed_integrity(store, only)
+        if other:
+            raise Refused("%s; this needs uninstall and install, nothing was changed"
+                          % "; ".join(other[:4]))
+        for dst in sorted(offered):
+            sha, mode, member, kind = offered[dst]
+            store.validate_dst(dst)
+            cur = store.file_hash(dst)            # refuses links and non-files
+            wrong_mode = (cur is not None and os.name == "posix"
+                          and os.stat(store.h(dst)).st_mode & 0o7777 != int(mode, 8))
+            if cur == sha and not wrong_mode:
+                continue
+            problem = "missing" if cur is None else "modified" if cur != sha else "wrong permissions"
+            entry = _entry(dst, kind, sha, mode, member=member, component=cid, problem=problem)
+            (hooks if kind == "hook" else entries).append(entry)
+    return {"state": state, "entries": entries, "hooks": hooks}
+
+
+def restore(store, bundle, plan):
+    """Put recorded files back. Each write is atomic toward the recorded state and
+    state.json does not change, so an interrupted restore is finished by running
+    it again. What is replaced is kept under .gdh/replaced/."""
+    wanted = plan["entries"] + plan["hooks"]
+    store.ensure_state_dir()
+    store.log.open()
+    _stage(store, bundle, plan, None)
+    kept = None
+    records = dict((e["abs"], store.record(e["abs"])) for e in wanted if e["problem"] != "missing")
+    if records:
+        kept = store.p("replaced/" + re.sub(r"[^0-9A-Za-z]", "", utcnow()))
+        durable_makedirs(kept)
+        for path in sorted(records):
+            store.backup_into(kept, path, records[path])
+        atomic_write(os.path.join(kept, "index.json"), dumps({"schema": 1, "paths": records}))
+    fault("restore-kept")
+    for e in wanted:                              # hooks last
+        _ensure_parent(store, e["abs"])
+        _write_entry(store, e)
+        store.log.log("restored %s (%s)" % (e["abs"], e["problem"]))
+        fault("restore-file")
+    _verify_entries(store, wanted)
+    remove_stage(store)
+    records = dict((c["id"], plan["state"]["components"][c["id"]])
+                   for c in bundle.manifest["components"])
+    failures = lifecycle.run_health(store, records, "install")
+    if failures:
+        lifecycle.raise_health(failures)
+    return kept
 
 
 # ------------------------------------------------------------------- install
@@ -616,6 +749,8 @@ def rollback(store, why="requested", auto=False):
     nums = store.slot_numbers()
     if not nums:
         raise Refused("no rollback slot available")
+    if not auto:                      # a failed health check must still go back
+        check_keeps_recovery(store, rolling_back=True)
     n = nums[-1]
     J = {"kind": "rollback", "slot": n, "started": utcnow(), "step": "open", "auto": auto}
     store.log.open()
@@ -657,6 +792,8 @@ def uninstall(store, comp_ids=None, all_=False):
     for i in ids:
         if i not in state["components"]:
             raise Refused("component %s is not installed (installed: %s)" % (i, ", ".join(have)))
+    if not all_:
+        check_keeps_recovery(store, remove=ids)
     remaining = [c for c in have if c not in ids]
     if remaining:
         if state.get("pending"):

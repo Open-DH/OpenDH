@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 OpenDH Contributors */
 /* SPDX-License-Identifier: MPL-2.0 */
 /*
- * ss_river - a slow river of moonlit particles across the head unit screen.
+ * ss_river — a slow river of moonlit particles across the head unit screen.
  *
  * 1,800 particles flow left to right along a meandering river. Speed makes it run
  * faster and draws short trails behind each particle; steering bends the river;
@@ -9,7 +9,7 @@
  *
  * GPU budget (SGX535): an opaque 64-column background strip whose fragment shader
  * is two exp()s, 1,800 additive points (1.5-6.5 px) and, when moving, 1,800 thin
- * trail lines. On the car, drawn straight to the panel it ran at 24 fps; the
+ * trail lines. measured: drawn straight to the panel it ran at 24 fps; the
  * background is smooth, so it is now drawn at 1/8 size (--opt bgdiv=N) and
  * stretched, and only the particles are drawn at full size.
  * All particle motion is in the vertex shader; the CPU sets eight uniforms.
