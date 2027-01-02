@@ -16,6 +16,31 @@ US car: capture device `hw:1,0,3` and its left channel, voice output `hw:0,0`, m
 channel 1, main channel `0x41`, GPIO 230, and the D-Bus messages in the
 [audio guide](AUDIO.md).
 
+### 2016 and 2017 US 9.2-inch head units (untested with OpenDH)
+
+**OpenDH itself has not been run on a 2016 or 2017 car**, so compatibility is inferred rather
+than car-verified. The underlying US operating-system images appear to match:
+
+- **2017 Genesis G80 9.2-inch (US), `DH17MY.USA.SOP.04.031` (`DH.USA.SOP.10.031`)** —
+  *measured from official update*: `boot.raw` (`213,852,160` bytes, SHA-256
+  `e17c49f259f9b997558c5b21684a3368eb3b644a5e3295e9695c622cf49eba4a`) and `rootfs.raw`
+  (`3,224,305,664` bytes, SHA-256
+  `7735bfbe4265d1b0dd688e57556c94c83d7f657c9262b15969538106e772619c`) are byte-for-byte
+  identical to the 2015 Genesis DH DevKit profile `usa-sop-10.031`. In the November 2026
+  official US update for the 2017 G80 9.2-inch, the system files (`rootfs`, `boot`, `vr`,
+  `IBOX`, updater) stayed byte-identical to the prior `.031` package; only the map,
+  `AppNavi` and its map library changed.
+- **2016 Hyundai Genesis 3.8 Ultimate AWD 9.2-inch (US), `DH16MY.USA.SOP.11.031`** —
+  *owner-reported*: reports `DH.USA.SOP.10.031` as its software build. Two owners reported
+  running the parallel project [g80-platform](https://github.com/VladislavEkimtcov/g80-platform)
+  on 2016 units (including one after the November 2026 update) without changes.
+
+Because the base OS images match, OpenDH likely supports US 2016 and 2017 9.2-inch units
+as well. Note that MICOM firmware still differs across model years — for example,
+command `0x0165` is empty on 2015 NA and functional on 2017 NA ([audio guide](AUDIO.md)),
+though OpenDH uses `0x0112` instead — and amplifier, GPIO, CAN and cluster/HUD behavior
+on 2016 and 2017 cars remain untested with OpenDH.
+
 ## This source and the car
 
 Three versions matter:
